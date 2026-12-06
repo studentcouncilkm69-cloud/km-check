@@ -2,7 +2,7 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>KM Check — ระบบบันทึกการมาสาย • สภานักเรียนโรงเรียนคำม่วง</title>
   <link id="app-favicon" rel="icon" type="image/png" href="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" />
   <link id="app-touch-icon" rel="apple-touch-icon" href="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" />
@@ -35,7 +35,13 @@
 
   <style>
     * { -webkit-tap-highlight-color: transparent; }
-    body { font-family: 'Noto Sans Thai', system-ui, sans-serif; background-color: #f8fafc; color: #0f172a; overflow-x: hidden; }
+    html, body {
+      font-family: 'Noto Sans Thai', system-ui, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      overflow-x: clip;
+      -webkit-overflow-scrolling: touch;
+    }
     .hero-red-gradient { background: linear-gradient(135deg, #b91c1c 0%, #dc2626 55%, #991b1b 100%); }
     .login-bg {
       background: radial-gradient(circle at 15% 15%, rgba(220, 38, 38, 0.12) 0%, transparent 45%),
@@ -43,12 +49,24 @@
                   linear-gradient(180deg, #fff5f5 0%, #f8fafc 55%, #ffffff 100%);
     }
     .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .page-bottom-space { padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px)); }
+    @media (min-width: 1024px) {
+      .page-bottom-space { padding-bottom: 2.5rem; }
+    }
+    @media (max-width: 639px) {
+      input[type="text"], input[type="password"], input[type="number"], input[type="url"],
+      input[type="date"], input[type="time"], select, textarea {
+        font-size: 16px !important;
+      }
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
 <body class="min-h-screen antialiased selection:bg-brand-100 selection:text-brand-900">
 
   <!-- SUBTLE TOP SYNC BAR -->
-  <div id="top-sync-bar" class="hidden fixed top-0 left-0 right-0 z-[100] h-1 bg-brand-100 overflow-hidden">
+  <div id="top-sync-bar" class="hidden fixed top-0 left-0 right-0 z-[100] h-0.5 bg-brand-100 overflow-hidden pointer-events-none">
     <div class="h-full w-1/3 bg-brand-600 animate-pulse rounded-r-full"></div>
   </div>
 
@@ -79,15 +97,18 @@
   </div>
 
   <!-- GENERAL MODAL -->
-  <div id="app-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
-    <div id="app-modal-panel" class="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden border border-slate-100 my-auto">
-      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+  <div id="app-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-5 overflow-y-auto">
+    <div id="app-modal-panel" class="bg-white rounded-t-[28px] sm:rounded-3xl shadow-2xl w-full max-w-2xl max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden border border-slate-100 sm:my-auto">
+      <div class="sm:hidden flex justify-center pt-2.5 pb-0.5 bg-slate-50/70">
+        <div class="w-10 h-1 rounded-full bg-slate-300"></div>
+      </div>
+      <div class="px-5 py-3.5 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
         <h3 id="app-modal-title" class="text-base font-bold text-slate-900 truncate pr-4">รายละเอียด</h3>
         <button onclick="closeModal()" class="w-9 h-9 rounded-xl bg-white border border-slate-200 text-slate-500 hover:text-slate-800 hover:bg-slate-50 flex items-center justify-center transition">
           <i data-lucide="x" class="w-4 h-4"></i>
         </button>
       </div>
-      <div id="app-modal-body" class="p-5 overflow-y-auto flex-1"></div>
+      <div id="app-modal-body" class="p-4 sm:p-5 pb-6 sm:pb-5 overflow-y-auto flex-1 safe-bottom"></div>
     </div>
   </div>
 
@@ -171,10 +192,10 @@
       <nav id="sidebar-nav" class="flex-1 overflow-y-auto px-3 py-4 space-y-1"></nav>
 
       <div class="p-3 border-t border-slate-100 bg-slate-50/70 space-y-2">
-        <button onclick="manualSyncFromCloud()" class="w-full px-3 py-2 rounded-xl bg-white border border-slate-200/80 hover:bg-slate-50 flex items-center justify-between text-[11px] font-semibold text-slate-600 transition">
+        <div class="px-3 py-2 rounded-xl bg-white border border-slate-200/80 flex items-center justify-between text-[11px] font-semibold text-slate-600">
           <span id="sidebar-cloud-label" class="flex items-center gap-1.5 truncate"></span>
-          <i data-lucide="refresh-cw" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
-        </button>
+          <span class="text-[10px] text-slate-400">ออโต้</span>
+        </div>
         <div class="flex items-center gap-2.5 p-2 rounded-2xl bg-white border border-slate-200/70">
           <div id="sidebar-user-avatar" class="w-9 h-9 rounded-full bg-brand-50 text-brand-700 font-bold text-xs flex items-center justify-center overflow-hidden shrink-0 border border-brand-200"></div>
           <div class="min-w-0 flex-1">
@@ -204,10 +225,6 @@
         </div>
 
         <div class="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          <button onclick="manualSyncFromCloud()" title="ซิงก์ข้อมูลล่าสุดจาก Google Sheets" class="w-9 h-9 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
-            <i id="header-sync-icon" data-lucide="refresh-cw" class="w-4 h-4"></i>
-          </button>
-
           <button onclick="openAcademicYearSwitcher()" class="px-3 py-1.5 rounded-full bg-brand-50/80 hover:bg-brand-100/80 border border-brand-200/80 text-left flex items-center gap-1.5 transition">
             <div class="leading-none">
               <div class="text-[9px] font-medium text-slate-500">ปีการศึกษา</div>
@@ -227,7 +244,7 @@
         </div>
       </header>
 
-      <main id="page-content" class="flex-1 p-3.5 sm:p-5 lg:p-6 pb-24 lg:pb-8 max-w-7xl w-full mx-auto"></main>
+      <main id="page-content" class="flex-1 p-3.5 sm:p-5 lg:p-6 page-bottom-space max-w-7xl w-full mx-auto"></main>
     </div>
 
     <!-- Bottom Navigation Bar (Mobile & Tablet) -->
@@ -263,6 +280,7 @@
        >>> วาง Web App URL (/exec) ที่ได้จาก Google Apps Script ที่นี่ <<<
     ===================================================================== */
     const DEFAULT_GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyShFQOFbcWjAgE9EgfWwV8E9Hl3_0enK-10R-6CnYLiKeyaV-Z1O-rEASbO6rxFPhv/exec';
+    const AUTO_SYNC_INTERVAL_MS = 15000; // ซิงก์ข้อมูลอัตโนมัติทุก 15 วินาที
 
     function getGasApiUrl() {
       const saved = localStorage.getItem('kmcheck_gas_url');
@@ -354,7 +372,6 @@
       try { if (window.lucide) window.lucide.createIcons(); } catch (e) {}
     }
 
-    /* ตัวอ่าน CSV ภาษาไทย UTF-8 ที่แม่นยำ (รองรับเครื่องหมายคำพูดและคอมม่าในช่อง) */
     function parseCSVText(text) {
       const clean = text.replace(/^\uFEFF/, '');
       const rows = [];
@@ -377,7 +394,6 @@
       return rows.filter(r => r.some(c => c !== ''));
     }
 
-    /* แยกคำนำหน้า ชื่อ นามสกุล จากข้อความเดียว เช่น "นายสมชาย ใจดี" */
     function splitThaiFullName(raw) {
       let s = String(raw || '').trim().replace(/\s+/g, ' ');
       let prefix = '';
@@ -395,7 +411,6 @@
       return { prefix, firstName, lastName };
     }
 
-    /* อ่านไฟล์ .csv หรือ .xlsx/.xls ออกมาเป็นตาราง 2 มิติ (Array of Arrays) */
     function readSpreadsheetFile(file) {
       return new Promise((resolve, reject) => {
         const isCSV = file.name.toLowerCase().endsWith('.csv') || file.type.includes('csv') || file.type.includes('text');
@@ -433,6 +448,9 @@
     let dbInstance = null;
     let cloudConnected = false;
     let cloudSheetName = '';
+    let isSyncingNow = false;
+    let lastDataFingerprint = '';
+    let autoSyncTimer = null;
 
     function openDB() {
       return new Promise((resolve, reject) => {
@@ -492,7 +510,6 @@
       });
     }
 
-    /* ใช้ GET + credentials: 'omit' สำหรับดึงข้อมูล (แก้ปัญหา Failed to fetch บนมือถือ/Messenger) */
     async function gasGet(action) {
       const base = getGasApiUrl();
       if (!base) return null;
@@ -508,7 +525,6 @@
       return json;
     }
 
-    /* ใช้ POST text/plain + credentials: 'omit' สำหรับบันทึกข้อมูล */
     async function gasPost(payload) {
       const url = getGasApiUrl();
       if (!url) return null;
@@ -534,7 +550,7 @@
         } catch (err) {
           console.error('GAS put error:', err);
           cloudConnected = false;
-          if (!silentCloudError) showToast('บันทึกในเครื่องแล้ว แต่ซิงก์ขึ้นชีตไม่สำเร็จ (ลองเปิดผ่าน Safari/Chrome)', 'warning');
+          if (!silentCloudError) showToast('บันทึกในเครื่องแล้ว แต่ซิงก์ขึ้นชีตไม่สำเร็จ', 'warning');
         }
         updateCloudStatusUI();
       }
@@ -574,21 +590,19 @@
       if (!hasUrl) {
         sideEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>โหมดในเครื่อง</span>`;
       } else if (cloudConnected) {
-        sideEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>ซิงก์ข้อมูลแล้ว</span>`;
+        sideEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span><span>ออนไลน์ (Google Sheets)</span>`;
       } else {
-        sideEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span><span>ซิงก์ไม่สำเร็จ</span>`;
+        sideEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span><span>กำลังเชื่อมใหม่...</span>`;
       }
     }
 
     function setTopSyncLoading(isLoading) {
       const bar = document.getElementById('top-sync-bar');
-      const icon = document.getElementById('header-sync-icon');
       if (bar) bar.classList.toggle('hidden', !isLoading);
-      if (icon) icon.classList.toggle('animate-spin', isLoading);
     }
 
     /* =====================================================================
-       3. IN-MEMORY STATE & INITIALIZATION
+       3. IN-MEMORY STATE & AUTO-SYNC ENGINE
     ===================================================================== */
     const state = {
       settings: {
@@ -614,7 +628,7 @@
       currentUser: null,
       currentPage: 'checkin',
       checkinDate: getBangkokDateParts().dateStr,
-      checkinTab: 'gate', // 'gate' | 'classroom' | 'today'
+      checkinTab: 'gate',
       checkinRoomFilter: '',
       checkinSelectedRoom: '',
       studentSearch: '',
@@ -704,61 +718,110 @@
       updateCloudStatusUI();
     }
 
-    async function loadAllData() {
-      let dataMap = null;
-      if (getGasApiUrl()) {
-        setTopSyncLoading(true);
-        try {
-          const res = await gasGet('syncAll');
-          if (res && res.data) {
-            dataMap = res.data;
-            cloudConnected = true;
-            cloudSheetName = res.spreadsheetName || '';
-            for (const s of STORES) {
-              await localClear(s);
-              if (Array.isArray(dataMap[s]) && dataMap[s].length > 0) {
-                await localPutMany(s, dataMap[s]);
-              }
+    function computeFingerprint(dataMap) {
+      try {
+        return JSON.stringify([
+          (dataMap.students || []).length,
+          (dataMap.lateRecords || []).length,
+          (dataMap.lateRecords || []).filter(r => r.status === 'ACTIVE').length,
+          (dataMap.bottleSubmissions || []).length,
+          (dataMap.bottleSubmissions || []).filter(s => s.status === 'ACTIVE').length,
+          (dataMap.users || []).length,
+          (dataMap.classrooms || []).length,
+          (dataMap.auditLogs || []).length
+        ]);
+      } catch {
+        return String(Date.now());
+      }
+    }
+
+    async function loadAllData(isBackgroundAuto = false) {
+      if (isSyncingNow) return false;
+      if (!getGasApiUrl()) {
+        if (!isBackgroundAuto) await loadLocalDataIntoState();
+        return false;
+      }
+
+      isSyncingNow = true;
+      if (!isBackgroundAuto) setTopSyncLoading(true);
+      let changed = false;
+
+      try {
+        const res = await gasGet('syncAll');
+        if (res && res.data) {
+          cloudConnected = true;
+          cloudSheetName = res.spreadsheetName || '';
+          const nextFp = computeFingerprint(res.data);
+          changed = (nextFp !== lastDataFingerprint);
+          lastDataFingerprint = nextFp;
+
+          for (const s of STORES) {
+            await localClear(s);
+            if (Array.isArray(res.data[s]) && res.data[s].length > 0) {
+              await localPutMany(s, res.data[s]);
             }
           }
-        } catch (err) {
-          console.warn('Cloud sync failed, fallback to local:', err);
-          cloudConnected = false;
-        } finally {
-          setTopSyncLoading(false);
+          await hydrateStateFromDataMap(res.data, true);
         }
-      }
-
-      if (!dataMap) {
-        await loadLocalDataIntoState();
-      } else {
-        await hydrateStateFromDataMap(dataMap, cloudConnected);
-      }
-    }
-
-    async function manualSyncFromCloud() {
-      if (!getGasApiUrl()) return openGasConfigModal();
-      setTopSyncLoading(true);
-      try {
-        await loadAllData();
-        applyBranding();
-        if (state.currentUser) {
-          const fresh = state.users.find(u => u.id === state.currentUser.id);
-          if (fresh) { state.currentUser = fresh; updateUserChrome(); }
-          navigateTo(state.currentPage);
-        }
-        showToast(cloudConnected ? 'ซิงก์ข้อมูลล่าสุดเรียบร้อยแล้ว' : 'ไม่สามารถเชื่อมต่อ Google Sheets ได้', cloudConnected ? 'success' : 'warning');
+      } catch (err) {
+        console.warn('Cloud sync failed:', err);
+        cloudConnected = false;
+        updateCloudStatusUI();
+        if (!isBackgroundAuto) await loadLocalDataIntoState();
       } finally {
-        setTopSyncLoading(false);
+        isSyncingNow = false;
+        if (!isBackgroundAuto) setTopSyncLoading(false);
+      }
+      return changed;
+    }
+
+    function isUserInteractingWithForm() {
+      const modalOpen = !document.getElementById('app-modal').classList.contains('hidden');
+      const confirmOpen = !document.getElementById('confirm-modal').classList.contains('hidden');
+      if (modalOpen || confirmOpen) return true;
+      const activeEl = document.activeElement;
+      if (activeEl && ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName)) return true;
+      return false;
+    }
+
+    async function runBackgroundAutoSync() {
+      if (document.hidden || !getGasApiUrl() || isSyncingNow) return;
+      const changed = await loadAllData(true);
+      if (!changed) return;
+
+      applyBranding();
+      if (state.currentUser) {
+        const fresh = state.users.find(u => u.id === state.currentUser.id);
+        if (fresh) { state.currentUser = fresh; updateUserChrome(); }
+        // อัปเดตหน้าปัจจุบันแบบรักษาตำแหน่ง Scroll เฉพาะเมื่อไม่ได้กำลังพิมพ์หรือเปิด Modal อยู่
+        if (!isUserInteractingWithForm()) {
+          renderCurrentPagePreserveScroll();
+        }
+      } else {
+        const dd = document.getElementById('login-user-dropdown');
+        if (dd && !dd.classList.contains('hidden')) {
+          renderLoginUserDropdown(document.getElementById('login-user-search')?.value || '');
+        }
       }
     }
+
+    function startAutoSyncLoop() {
+      if (autoSyncTimer) clearInterval(autoSyncTimer);
+      autoSyncTimer = setInterval(runBackgroundAutoSync, AUTO_SYNC_INTERVAL_MS);
+    }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && getGasApiUrl()) {
+        runBackgroundAutoSync();
+      }
+    });
 
     function openGasConfigModal() {
       const currentUrl = getGasApiUrl();
       const html = `
         <div class="space-y-4">
           <div class="p-3.5 rounded-2xl bg-brand-50/70 border border-brand-100 text-xs text-brand-900 leading-relaxed">
-            นำ <b>Web App URL (/exec)</b> จาก Google Apps Script มาวางด้านล่าง (ต้องตั้งสิทธิ์เป็น <b>ทุกคน / Anyone</b> และแนะนำเปิดเว็บผ่าน Safari หรือ Chrome)
+            นำ <b>Web App URL (/exec)</b> จาก Google Apps Script มาวางด้านล่าง ระบบจะซิงก์ข้อมูลกับ Google Sheets อัตโนมัติทุก 15 วินาที
           </div>
           <div>
             <label class="block text-xs font-bold text-slate-700 mb-1.5">Google Apps Script Web App URL</label>
@@ -768,7 +831,7 @@
             <button type="button" onclick="testGasConnection()" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">ทดสอบการเชื่อมต่อ</button>
             <div class="flex items-center gap-2">
               <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold">ปิด</button>
-              <button type="button" onclick="saveGasConnection()" class="px-5 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold">บันทึกและซิงก์</button>
+              <button type="button" onclick="saveGasConnection()" class="px-5 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold">บันทึกและเชื่อมต่อ</button>
             </div>
           </div>
         </div>
@@ -794,25 +857,20 @@
       const url = document.getElementById('gas-url-input').value.trim();
       setGasApiUrl(url);
       closeModal();
-      try {
-        await loadAllData();
-        applyBranding();
-        if (state.currentUser) navigateTo(state.currentPage);
-        showToast(url ? (cloudConnected ? 'เชื่อมต่อ Google Sheets เรียบร้อยแล้ว' : 'บันทึก URL แล้ว แต่ยังเชื่อมต่อไม่ได้') : 'เปลี่ยนเป็นโหมดในเครื่องแล้ว', cloudConnected || !url ? 'success' : 'warning');
-      } finally {
-        refreshIcons();
-      }
+      await loadAllData(false);
+      applyBranding();
+      if (state.currentUser) renderCurrentPagePreserveScroll();
+      showToast(url ? (cloudConnected ? 'เชื่อมต่อ Google Sheets เรียบร้อยแล้ว' : 'บันทึก URL แล้ว แต่ยังเชื่อมต่อไม่ได้') : 'เปลี่ยนเป็นโหมดในเครื่องแล้ว', cloudConnected || !url ? 'success' : 'warning');
     }
 
     /* =====================================================================
-       4. BUSINESS LOGIC: CLASSROOMS, RULES, STATS, AUDIT
+       4. BUSINESS LOGIC: CLASSROOMS, SEAT NUMBERS, RULES, STATS, AUDIT
     ===================================================================== */
     function normalizeAY(ay) {
       if (!ay) return { id: 'ay_2569_2', displayName: '2/2569', yearLabel: '2569', term: '2', isCurrent: true, status: 'ACTIVE' };
       const term = String(ay.term || '2').replace(/^'/, '').trim();
       const year = String(ay.yearLabel || '2569').replace(/^'/, '').trim();
       let disp = String(ay.displayName || '').replace(/^'/, '').trim();
-      // แก้กรณี Google Sheets แปลง "2/2569" เป็นวันที่/เลขยาวๆ
       if (!disp || disp.length > 10 || disp.includes('T') || disp.includes('-') || disp.includes('GMT')) {
         disp = `${term}/${year}`;
       }
@@ -844,7 +902,6 @@
       return Array.from(set).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
     }
 
-    /* คำนวณเลขที่อัตโนมัติแยกตามห้อง โดยเรียงจากเลขประจำตัวนักเรียนจากน้อยไปมาก */
     function getStudentSeatNumberMap() {
       const byRoom = new Map();
       state.students
@@ -968,7 +1025,7 @@
 
     function openModal(title, html, maxWidth = 'max-w-2xl') {
       const panel = document.getElementById('app-modal-panel');
-      panel.className = `bg-white rounded-3xl shadow-2xl w-full ${maxWidth} max-h-[90vh] flex flex-col overflow-hidden border border-slate-100 my-auto`;
+      panel.className = `bg-white rounded-t-[28px] sm:rounded-3xl shadow-2xl w-full ${maxWidth} max-h-[92vh] sm:max-h-[90vh] flex flex-col overflow-hidden border border-slate-100 sm:my-auto`;
       document.getElementById('app-modal-title').textContent = title;
       document.getElementById('app-modal-body').innerHTML = html;
       document.getElementById('app-modal').classList.remove('hidden');
@@ -1127,7 +1184,7 @@
     function isAdmin() { return state.currentUser?.role === 'ADMIN'; }
 
     /* =====================================================================
-       7. NAVIGATION
+       7. NAVIGATION (PRESERVE SCROLL SUPPORT)
     ===================================================================== */
     const NAV_ITEMS = [
       { id: 'dashboard', label: 'หน้าหลัก / ภาพรวม', icon: 'layout-dashboard', adminOnly: false },
@@ -1178,15 +1235,7 @@
       document.getElementById('sidebar-backdrop').classList.add('hidden');
     }
 
-    function navigateTo(pageId) {
-      const item = NAV_ITEMS.find(x => x.id === pageId);
-      if (item?.adminOnly && !isAdmin()) return showToast('สิทธิ์การใช้งานของคุณไม่สามารถเข้าถึงหน้านี้ได้', 'warning');
-      state.currentPage = pageId;
-      closeSidebar();
-      renderSidebarNav();
-      updateBottomNavActive();
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-
+    function renderPageById(pageId) {
       const container = document.getElementById('page-content');
       try {
         switch (pageId) {
@@ -1207,6 +1256,25 @@
         container.innerHTML = `<div class="p-6 bg-red-50 border border-red-200 rounded-2xl text-red-800 text-sm">เกิดข้อผิดพลาดในการแสดงผล: ${escapeHtml(err.message)}</div>`;
       }
       refreshIcons();
+    }
+
+    function renderCurrentPagePreserveScroll() {
+      const savedY = window.scrollY;
+      renderPageById(state.currentPage);
+      requestAnimationFrame(() => window.scrollTo(0, savedY));
+    }
+
+    function navigateTo(pageId, preserveScroll = false) {
+      const item = NAV_ITEMS.find(x => x.id === pageId);
+      if (item?.adminOnly && !isAdmin()) return showToast('สิทธิ์การใช้งานของคุณไม่สามารถเข้าถึงหน้านี้ได้', 'warning');
+      const savedY = window.scrollY;
+      state.currentPage = pageId;
+      closeSidebar();
+      renderSidebarNav();
+      updateBottomNavActive();
+      renderPageById(pageId);
+      if (preserveScroll) requestAnimationFrame(() => window.scrollTo(0, savedY));
+      else window.scrollTo({ top: 0, behavior: 'auto' });
     }
 
     function openMoreMenuModal() {
@@ -1358,10 +1426,21 @@
           <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
             <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
               <div><h3 class="text-sm font-bold text-slate-900">นักเรียนที่ต้องติดตาม (ค้างส่งขวด / มาสายบ่อย)</h3></div>
-              <button onclick="navigateTo('bottles')" class="text-xs font-bold text-brand-700 hover:underline">จัดการส่งขวดทั้งหมด</button>
+              <button onclick="navigateTo('bottles')" class="text-xs font-bold text-brand-700 hover:underline shrink-0">ดูทั้งหมด</button>
             </div>
             ${followUpList.length === 0 ? `<div class="p-8 text-center text-xs text-slate-400">ยังไม่มีรายการนักเรียนที่ค้างส่งขวด</div>` : `
-              <div class="overflow-x-auto">
+              <div class="sm:hidden divide-y divide-slate-100">
+                ${followUpList.map(x => `
+                  <div onclick="openStudentProfileModal('${x.st.id}')" class="p-4 active:bg-slate-50 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div>
+                      <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(getRoomLabel(x.st))} • มาสาย <b class="text-brand-700">${x.lateCount}</b> ครั้ง • ส่งแล้ว ${x.submittedBottles}/${x.requiredBottles}</div>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${x.remainingBottles > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">ค้าง ${x.remainingBottles}</span>
+                  </div>
+                `).join('')}
+              </div>
+              <div class="hidden sm:block overflow-x-auto">
                 <table class="w-full text-left text-sm">
                   <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
                     <tr><th class="px-5 py-3">นักเรียน</th><th class="px-4 py-3">ห้อง</th><th class="px-4 py-3 text-center">มาสาย</th><th class="px-4 py-3 text-center">ต้องเก็บ</th><th class="px-4 py-3 text-center">ส่งแล้ว</th><th class="px-4 py-3 text-center">คงเหลือ</th></tr>
@@ -1422,7 +1501,7 @@
     }
 
     /* =====================================================================
-       9. PAGE 2: GATE LATE CHECK-IN (จุดตรวจหน้าโรงเรียน โชว์ยอดขวดทันที)
+       9. PAGE 2: LATE CHECK-IN
     ===================================================================== */
     function getWeekDates(anchorDateStr) {
       const [y, m, d] = anchorDateStr.split('-').map(Number);
@@ -1442,21 +1521,18 @@
       const [y, m, d] = state.checkinDate.split('-').map(Number);
       const dt = new Date(y, m - 1, d + deltaDays);
       state.checkinDate = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
-      renderCheckinPage(document.getElementById('page-content'));
-      refreshIcons();
+      renderCurrentPagePreserveScroll();
     }
 
     function setCheckinDate(dateStr) {
       if (!dateStr) return;
       state.checkinDate = dateStr;
-      renderCheckinPage(document.getElementById('page-content'));
-      refreshIcons();
+      renderCurrentPagePreserveScroll();
     }
 
     function setCheckinTab(tab) {
       state.checkinTab = tab;
-      renderCheckinPage(document.getElementById('page-content'));
-      refreshIcons();
+      renderPageById('checkin');
     }
 
     function renderCheckinPage(container) {
@@ -1471,7 +1547,6 @@
 
       container.innerHTML = `
         <div class="space-y-4">
-          <!-- Hero Date Strip -->
           <div class="hero-red-gradient rounded-[28px] p-4 sm:p-5 text-white shadow-lg shadow-brand-900/15">
             <div class="flex items-center justify-between gap-2 mb-3">
               <div class="flex items-center gap-3">
@@ -1492,42 +1567,41 @@
               </label>
             </div>
 
-            <div class="bg-white rounded-2xl p-3 text-slate-800 shadow-sm">
-              <div class="flex items-center justify-between gap-1">
-                <button onclick="shiftCheckinDate(-7)" class="w-8 h-10 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
-                <div class="grid grid-cols-7 gap-1 flex-1 text-center">
+            <div class="bg-white rounded-2xl p-2.5 sm:p-3 text-slate-800 shadow-sm">
+              <div class="flex items-center justify-between gap-0.5 sm:gap-1">
+                <button onclick="shiftCheckinDate(-7)" class="w-7 sm:w-8 h-10 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"><i data-lucide="chevron-left" class="w-4 h-4"></i></button>
+                <div class="grid grid-cols-7 gap-0.5 sm:gap-1 flex-1 text-center">
                   ${week.map(w => {
                     const active = w.dateStr === state.checkinDate;
                     return `
-                      <button onclick="setCheckinDate('${w.dateStr}')" class="py-2 rounded-xl flex flex-col items-center justify-center transition ${active ? 'bg-brand-700 text-white shadow-sm' : 'hover:bg-slate-100 text-slate-700'}">
+                      <button onclick="setCheckinDate('${w.dateStr}')" class="py-1.5 sm:py-2 rounded-xl flex flex-col items-center justify-center transition ${active ? 'bg-brand-700 text-white shadow-sm' : 'hover:bg-slate-100 text-slate-700'}">
                         <span class="text-[10px] font-medium ${active ? 'text-red-100' : 'text-slate-400'}">${w.dayShort}</span>
-                        <span class="text-sm font-extrabold mt-0.5">${w.dayNum}</span>
+                        <span class="text-xs sm:text-sm font-extrabold mt-0.5">${w.dayNum}</span>
                       </button>
                     `;
                   }).join('')}
                 </div>
-                <button onclick="shiftCheckinDate(7)" class="w-8 h-10 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
+                <button onclick="shiftCheckinDate(7)" class="w-7 sm:w-8 h-10 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center shrink-0"><i data-lucide="chevron-right" class="w-4 h-4"></i></button>
               </div>
               <div class="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between px-1">
-                <div class="flex items-center gap-2 text-xs font-bold text-slate-700">
-                  <i data-lucide="calendar-days" class="w-4 h-4 text-brand-700"></i>
-                  <span>${formatThaiDate(state.checkinDate, true)}</span>
+                <div class="flex items-center gap-2 text-xs font-bold text-slate-700 truncate">
+                  <i data-lucide="calendar-days" class="w-4 h-4 text-brand-700 shrink-0"></i>
+                  <span class="truncate">${formatThaiDate(state.checkinDate, true)}</span>
                 </div>
-                <button onclick="setCheckinDate('${getBangkokDateParts().dateStr}')" class="text-[11px] font-bold text-brand-700 hover:underline">วันนี้</button>
+                <button onclick="setCheckinDate('${getBangkokDateParts().dateStr}')" class="text-[11px] font-bold text-brand-700 hover:underline shrink-0 ml-2">วันนี้</button>
               </div>
             </div>
           </div>
 
-          <!-- Mode Tabs -->
           <div class="bg-slate-200/70 p-1 rounded-2xl grid grid-cols-3 gap-1">
-            <button onclick="setCheckinTab('gate')" class="py-2.5 px-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${state.checkinTab === 'gate' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
-              <i data-lucide="search" class="w-4 h-4"></i><span>ค้นหาเช็กทันที</span>
+            <button onclick="setCheckinTab('gate')" class="py-2.5 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition ${state.checkinTab === 'gate' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+              <i data-lucide="search" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>ค้นหาเช็ก</span>
             </button>
-            <button onclick="setCheckinTab('classroom')" class="py-2.5 px-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${state.checkinTab === 'classroom' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
-              <i data-lucide="door-open" class="w-4 h-4"></i><span>เลือกตามห้อง</span>
+            <button onclick="setCheckinTab('classroom')" class="py-2.5 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition ${state.checkinTab === 'classroom' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+              <i data-lucide="door-open" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>เลือกตามห้อง</span>
             </button>
-            <button onclick="setCheckinTab('today')" class="py-2.5 px-2 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition ${state.checkinTab === 'today' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
-              <i data-lucide="list-checks" class="w-4 h-4"></i><span>รายการ (${dateRecords.length})</span>
+            <button onclick="setCheckinTab('today')" class="py-2.5 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition ${state.checkinTab === 'today' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
+              <i data-lucide="list-checks" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>รายการ (${dateRecords.length})</span>
             </button>
           </div>
 
@@ -1652,17 +1726,18 @@
         .filter(s => s.status !== 'INACTIVE' && getRoomLabel(s) === state.checkinSelectedRoom)
         .sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
       const recordedSet = new Set(dateRecords.map(r => r.studentId));
+      const checkedCount = roomStudents.filter(s => recordedSet.has(s.id)).length;
 
       body.innerHTML = `
         <div class="space-y-3.5">
           <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <label class="block text-[11px] font-bold text-slate-500 mb-1">เลือกห้องเรียน</label>
-              <select onchange="state.checkinSelectedRoom=this.value; renderCheckinPage(document.getElementById('page-content')); refreshIcons();" class="w-full sm:w-56 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-sm text-slate-800">
+              <select onchange="state.checkinSelectedRoom=this.value; renderPageById('checkin');" class="w-full sm:w-56 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 font-bold text-sm text-slate-800">
                 ${rooms.map(r => `<option value="${escapeHtml(r)}" ${r === state.checkinSelectedRoom ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
               </select>
             </div>
-            <div class="text-xs text-slate-500">ทั้งหมด <b>${roomStudents.length}</b> คน • เรียงเลขที่ตามเลขประจำตัวอัตโนมัติ</div>
+            <div class="text-xs text-slate-500">ทั้งหมด <b>${roomStudents.length}</b> คน • มาสายวันนี้ <b class="text-brand-700">${checkedCount}</b> คน</div>
           </div>
 
           ${roomStudents.length === 0 ? `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200/80 text-xs text-slate-400">ยังไม่มีรายชื่อนักเรียนในห้อง ${escapeHtml(state.checkinSelectedRoom)}</div>` : `
@@ -1672,7 +1747,7 @@
                 const already = recordedSet.has(st.id);
                 const stats = getStudentStats(st.id, ayId);
                 return `
-                  <button type="button" onclick="openGateConfirmModal('${st.id}')" class="p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition ${
+                  <button type="button" onclick="openGateConfirmModal('${st.id}')" class="p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition active:scale-[0.99] ${
                     already ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-slate-200/80 hover:border-brand-400'
                   }">
                     <div class="flex items-center gap-3 min-w-0">
@@ -1700,7 +1775,6 @@
       `;
     }
 
-    /* หน้าต่างยืนยันที่จุดตรวจหน้าโรงเรียน: โชว์ยอดขวดชัดเจนก่อนกดยืนยัน (กันมือลั่น) */
     function openGateConfirmModal(studentId) {
       const st = state.students.find(s => s.id === studentId);
       if (!st) return;
@@ -1725,7 +1799,6 @@
             <button type="button" onclick="closeModal(); openStudentProfileModal('${st.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">ดูประวัติ</button>
           </div>
 
-          <!-- BIG BOTTLE DISPLAY FOR SCHOOL GATE -->
           <div class="rounded-3xl p-4 bg-gradient-to-br from-brand-50 via-red-50/70 to-amber-50 border-2 border-brand-200 text-center space-y-2">
             <div class="text-xs font-bold text-brand-800">
               ${alreadyToday ? `บันทึกมาสายวันนี้แล้ว (ครั้งที่ ${stats.lateCount})` : `หากบันทึกครั้งนี้จะเป็นการมาสายครั้งที่ ${nextCount}`}
@@ -1803,12 +1876,11 @@
       };
 
       state.lateRecords.unshift(rec);
-      await dbPut('lateRecords', rec);
-      await addAuditLog('CREATE_LATE', 'LATE_RECORD', rec.id, `บันทึกมาสาย ${rec.studentName} (ครั้งที่ ${newCount}, เกณฑ์ ${calcBottles} ขวด)`);
       closeModal();
       showToast(`บันทึกมาสาย ${rec.studentName} สำเร็จ (ครั้งที่ ${newCount} • เกณฑ์ ${calcBottles} ขวด)`);
-      renderCheckinPage(document.getElementById('page-content'));
-      refreshIcons();
+      renderCurrentPagePreserveScroll();
+      await dbPut('lateRecords', rec);
+      await addAuditLog('CREATE_LATE', 'LATE_RECORD', rec.id, `บันทึกมาสาย ${rec.studentName} (ครั้งที่ ${newCount}, เกณฑ์ ${calcBottles} ขวด)`);
     }
 
     function renderCheckinTodayTab(body, dateRecords) {
@@ -1849,10 +1921,10 @@
       const reason = await showConfirm({ title: 'ยกเลิกรายการมาสาย', message: `ต้องการยกเลิกรายการมาสายของ "${rec.studentName}" วันที่ ${formatThaiDate(rec.lateDate)} หรือไม่?`, okText: 'ยืนยันยกเลิก', requireReason: true });
       if (!reason) return;
       rec.status = 'VOIDED'; rec.voidReason = reason; rec.voidedBy = state.currentUser.fullName; rec.voidedAt = getBangkokDateParts().iso;
+      renderCurrentPagePreserveScroll();
+      showToast('ยกเลิกรายการเรียบร้อยแล้ว');
       await dbPut('lateRecords', rec);
       await addAuditLog('VOID_LATE', 'LATE_RECORD', rec.id, `ยกเลิกรายการมาสาย ${rec.studentName}: ${reason}`);
-      showToast('ยกเลิกรายการเรียบร้อยแล้ว');
-      navigateTo(state.currentPage);
     }
 
     /* =====================================================================
@@ -1875,8 +1947,8 @@
         <div class="space-y-5">
           <div><h1 class="text-xl font-extrabold text-slate-900">บันทึกส่งขวด</h1><p class="text-xs text-slate-500">ติดตามยอดที่ต้องเก็บ ยอดที่ส่งแล้ว และรับบันทึกการส่งขวดของนักเรียน</p></div>
           <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3">
-            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.bottleSearch)}" oninput="state.bottleSearch=this.value; renderBottlesPage(document.getElementById('page-content')); refreshIcons();" placeholder="ค้นหารหัสนักเรียน ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
-            <select onchange="state.bottleStatusFilter=this.value; renderBottlesPage(document.getElementById('page-content')); refreshIcons();" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
+            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.bottleSearch)}" oninput="state.bottleSearch=this.value; renderPageById('bottles');" placeholder="ค้นหารหัสนักเรียน ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
+            <select onchange="state.bottleStatusFilter=this.value; renderPageById('bottles');" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
               <option value="">ทุกสถานะ</option>
               <option value="PENDING" ${state.bottleStatusFilter === 'PENDING' ? 'selected' : ''}>รอดำเนินการ</option>
               <option value="PARTIAL" ${state.bottleStatusFilter === 'PARTIAL' ? 'selected' : ''}>ส่งบางส่วน</option>
@@ -1885,7 +1957,31 @@
           </div>
           <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
             ${rows.length === 0 ? `<div class="p-10 text-center text-xs text-slate-400">ยังไม่มีรายการยอดขวดที่ต้องติดตาม</div>` : `
-              <div class="overflow-x-auto">
+              <div class="sm:hidden divide-y divide-slate-100">
+                ${rows.map(x => {
+                  const badgeCls = x.bottleStatus === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : x.bottleStatus === 'PARTIAL' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800';
+                  return `
+                    <div class="p-4 space-y-3">
+                      <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0" onclick="openStudentProfileModal('${x.st.id}')">
+                          <div class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div>
+                          <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(getRoomLabel(x.st))} • รหัส ${escapeHtml(x.st.studentCode)} • มาสาย ${x.lateCount} ครั้ง</div>
+                        </div>
+                        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${badgeCls}">${x.bottleStatusLabel}</span>
+                      </div>
+                      <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-2xl p-2">
+                        <div><div class="text-[10px] text-slate-400">ต้องเก็บ</div><div class="text-sm font-extrabold text-slate-800">${x.requiredBottles}</div></div>
+                        <div><div class="text-[10px] text-slate-400">ส่งแล้ว</div><div class="text-sm font-extrabold text-emerald-700">${x.submittedBottles}</div></div>
+                        <div><div class="text-[10px] text-slate-400">คงเหลือ</div><div class="text-sm font-extrabold ${x.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${x.remainingBottles}</div></div>
+                      </div>
+                      <button onclick="openBottleSubmitModal('${x.st.id}')" class="w-full py-2.5 rounded-xl bg-brand-700 active:bg-brand-800 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5">
+                        <i data-lucide="recycle" class="w-4 h-4"></i><span>รับบันทึกการส่งขวด</span>
+                      </button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              <div class="hidden sm:block overflow-x-auto">
                 <table class="w-full text-left text-sm">
                   <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
                     <tr><th class="px-5 py-3.5">นักเรียน</th><th class="px-4 py-3.5">ห้อง</th><th class="px-4 py-3.5 text-center">มาสาย</th><th class="px-4 py-3.5 text-center">ต้องเก็บ</th><th class="px-4 py-3.5 text-center">ส่งแล้ว</th><th class="px-4 py-3.5 text-center">คงเหลือ</th><th class="px-4 py-3.5 text-center">สถานะ</th><th class="px-5 py-3.5 text-right">จัดการ</th></tr>
@@ -1972,11 +2068,11 @@
         status: 'ACTIVE', voidReason: '', voidedBy: '', submittedAt: getBangkokDateParts().iso
       };
       state.bottleSubmissions.unshift(sub);
-      await dbPut('bottleSubmissions', sub);
-      await addAuditLog('SUBMIT_BOTTLE', 'BOTTLE_SUBMISSION', sub.id, `รับส่งขวด ${sub.studentName} จำนวน ${qty} ขวด`);
       closeModal();
       showToast(`บันทึกการส่งขวด ${sub.studentName} (+${qty} ขวด) สำเร็จ`);
-      navigateTo(state.currentPage);
+      renderCurrentPagePreserveScroll();
+      await dbPut('bottleSubmissions', sub);
+      await addAuditLog('SUBMIT_BOTTLE', 'BOTTLE_SUBMISSION', sub.id, `รับส่งขวด ${sub.studentName} จำนวน ${qty} ขวด`);
     }
 
     async function voidBottleSubmission(subId) {
@@ -1985,15 +2081,14 @@
       const reason = await showConfirm({ title: 'ยกเลิกรายการส่งขวด', message: `ต้องการยกเลิกรายการส่งขวด ${sub.studentName} (${sub.quantity} ขวด) ใช่หรือไม่?`, okText: 'ยืนยันยกเลิก', requireReason: true });
       if (!reason) return;
       sub.status = 'VOIDED'; sub.voidReason = reason; sub.voidedBy = state.currentUser.fullName;
+      renderCurrentPagePreserveScroll();
+      showToast('ยกเลิกรายการส่งขวดแล้ว');
       await dbPut('bottleSubmissions', sub);
       await addAuditLog('VOID_BOTTLE', 'BOTTLE_SUBMISSION', sub.id, `ยกเลิกการส่งขวด ${sub.studentName}: ${reason}`);
-      showToast('ยกเลิกรายการส่งขวดแล้ว');
-      renderBottlesPage(document.getElementById('page-content'));
-      refreshIcons();
     }
 
     /* =====================================================================
-       11. PAGE: CLASSROOM MANAGEMENT (ตั้งค่ารายชื่อห้องเรียน)
+       11. PAGE: CLASSROOM MANAGEMENT
     ===================================================================== */
     function renderClassroomsPage(container) {
       const activeRooms = state.classrooms.filter(c => c.isActive !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name, 'th', { numeric: true }));
@@ -2013,7 +2108,6 @@
             </button>
           </div>
 
-          <!-- Bulk Room Generator -->
           <form onsubmit="generateClassroomsBulk(event)" class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-3">
             <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2"><i data-lucide="wand-2" class="w-4 h-4 text-brand-700"></i> สร้างห้องเรียนอัตโนมัติตามระดับชั้น</h3>
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
@@ -2031,7 +2125,6 @@
             </div>
           </form>
 
-          <!-- Classroom List -->
           ${gradeKeys.length === 0 ? `
             <div class="bg-white rounded-3xl p-10 text-center border border-slate-200/80 text-xs text-slate-400">
               ยังไม่ได้ตั้งค่ารายชื่อห้องเรียน เลือกระดับชั้นและจำนวนห้องด้านบนแล้วกด <b>สร้างห้องเรียน</b> ได้เลยครับ
@@ -2087,11 +2180,10 @@
       }
       if (toAdd.length === 0) return showToast(`ห้องเรียนระดับชั้น ${grade}/1 ถึง ${grade}/${count} มีอยู่ครบแล้ว`, 'info');
       state.classrooms.push(...toAdd);
+      renderCurrentPagePreserveScroll();
+      showToast(`สร้างห้องเรียน ${grade} เรียบร้อย ${toAdd.length} ห้อง`);
       await dbPutMany('classrooms', toAdd);
       await addAuditLog('CREATE_CLASSROOMS', 'CLASSROOM', grade, `สร้างห้องเรียน ${grade} เพิ่ม ${toAdd.length} ห้อง`);
-      showToast(`สร้างห้องเรียน ${grade} เรียบร้อย ${toAdd.length} ห้อง`);
-      renderClassroomsPage(document.getElementById('page-content'));
-      refreshIcons();
     }
 
     function openAddSingleClassroomModal() {
@@ -2118,28 +2210,26 @@
       const roomNumber = name.split('/')[1] || '';
       const obj = { id: uid('cls'), gradeLevel, roomNumber, name, subgroup, isActive: true, sortOrder: 999 };
       state.classrooms.push(obj);
-      await dbPut('classrooms', obj);
       closeModal();
+      renderCurrentPagePreserveScroll();
       showToast(`เพิ่มห้อง ${subgroup ? `${name} (${subgroup})` : name} เรียบร้อยแล้ว`);
-      renderClassroomsPage(document.getElementById('page-content'));
-      refreshIcons();
+      await dbPut('classrooms', obj);
     }
 
     async function deleteClassroom(clsId) {
       const c = state.classrooms.find(x => x.id === clsId);
       if (!c) return;
-      const ok = await showConfirm({ title: 'ลบห้องเรียน', message: `ต้องการลบห้อง "${c.name}${c.subgroup ? ` (${c.subgroup})` : ''}" หรือไม่? (ไม่ลบประวัติการมาสายเดิม)`, okText: 'ลบห้อง' });
+      const ok = await showConfirm({ title: 'ลบห้องเรียน', message: `ต้องการลบห้อง "${c.name}${c.subgroup ? ` (${c.subgroup})` : ''}" หรือไม่?`, okText: 'ลบห้อง' });
       if (!ok) return;
       c.isActive = false;
-      await dbPut('classrooms', c);
       state.classrooms = state.classrooms.filter(x => x.id !== clsId);
+      renderCurrentPagePreserveScroll();
       showToast('ลบห้องเรียนแล้ว');
-      renderClassroomsPage(document.getElementById('page-content'));
-      refreshIcons();
+      await dbPut('classrooms', c);
     }
 
     /* =====================================================================
-       12. PAGE 4: STUDENTS + IMPORT (FILE + PASTE/TYPE)
+       12. PAGE 4: STUDENTS + IMPORT
     ===================================================================== */
     function renderStudentsPage(container) {
       const ay = getCurrentAY();
@@ -2168,7 +2258,7 @@
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 class="text-xl font-extrabold text-slate-900">จัดการนักเรียน</h1>
-              <p class="text-xs text-slate-500">ทั้งหมด ${filtered.length.toLocaleString()} คน • รองรับพิมพ์/วางรายชื่อรวม และอัปโหลด Excel / CSV</p>
+              <p class="text-xs text-slate-500">ทั้งหมด ${filtered.length.toLocaleString()} คน • จัดเลขที่ตามเลขประจำตัวอัตโนมัติ</p>
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               ${isAdmin() ? `<button onclick="navigateTo('classrooms')" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5"><i data-lucide="door-open" class="w-4 h-4"></i><span>ตั้งค่าห้อง</span></button>` : ''}
@@ -2178,11 +2268,11 @@
           </div>
 
           <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <div class="sm:col-span-2 relative"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.studentSearch)}" oninput="state.studentSearch=this.value; state.studentPage=1; renderStudentsPage(document.getElementById('page-content')); refreshIcons();" placeholder="ค้นหารหัส ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
-            <select onchange="state.studentFilterGrade=this.value; state.studentFilterRoom=''; state.studentPage=1; renderStudentsPage(document.getElementById('page-content')); refreshIcons();" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
+            <div class="sm:col-span-2 relative"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.studentSearch)}" oninput="state.studentSearch=this.value; state.studentPage=1; renderPageById('students');" placeholder="ค้นหารหัส ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
+            <select onchange="state.studentFilterGrade=this.value; state.studentFilterRoom=''; state.studentPage=1; renderPageById('students');" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
               <option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}" ${g === state.studentFilterGrade ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
             </select>
-            <select onchange="state.studentFilterRoom=this.value; state.studentPage=1; renderStudentsPage(document.getElementById('page-content')); refreshIcons();" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
+            <select onchange="state.studentFilterRoom=this.value; state.studentPage=1; renderPageById('students');" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
               <option value="">ทุกห้องเรียน</option>${rooms.map(r => `<option value="${escapeHtml(r)}" ${r === state.studentFilterRoom ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
             </select>
           </div>
@@ -2195,7 +2285,33 @@
                 <p class="text-xs text-slate-400 mt-1">กดปุ่ม "นำเข้า / วางรายชื่อ" เพื่อวางรายชื่อจาก Google Sheets หรืออัปโหลดไฟล์ Excel/CSV ได้เลย</p>
               </div>
             ` : `
-              <div class="overflow-x-auto">
+              <div class="sm:hidden divide-y divide-slate-100">
+                ${pageItems.map(st => {
+                  const stats = getStudentStats(st.id, ay.id);
+                  const seatNo = seatMap.get(st.id) || '-';
+                  return `
+                    <div class="p-3.5 flex items-center justify-between gap-2.5">
+                      <div class="flex items-center gap-3 min-w-0 flex-1" onclick="openStudentProfileModal('${st.id}')">
+                        <div class="w-9 h-9 rounded-xl bg-brand-50 text-brand-800 font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
+                          <span class="text-[8px] font-medium opacity-70 leading-none">เลขที่</span>
+                          <span class="leading-tight">${seatNo}</span>
+                        </div>
+                        <div class="min-w-0">
+                          <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
+                          <div class="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                            <span class="font-semibold text-slate-700">${escapeHtml(getRoomLabel(st))}</span>
+                            <span>• ${escapeHtml(st.studentCode)}</span>
+                            ${stats.lateCount > 0 ? `<span class="text-brand-700 font-bold">• สาย ${stats.lateCount}</span>` : ''}
+                            ${stats.remainingBottles > 0 ? `<span class="text-amber-700 font-bold">• ค้าง ${stats.remainingBottles}</span>` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <button onclick="openStudentFormModal('${st.id}')" class="px-3 py-2 rounded-xl bg-slate-100 active:bg-slate-200 text-slate-700 text-xs font-bold shrink-0">แก้ไข</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+              <div class="hidden sm:block overflow-x-auto">
                 <table class="w-full text-left text-sm">
                   <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
                     <tr><th class="px-4 py-3 text-center w-16">เลขที่</th><th class="px-4 py-3">รหัสประจำตัว</th><th class="px-4 py-3">ชื่อ - นามสกุล</th><th class="px-4 py-3">ชั้น/ห้อง</th><th class="px-4 py-3 text-center">มาสาย</th><th class="px-4 py-3 text-center">ขวดค้าง</th><th class="px-5 py-3 text-right">จัดการ</th></tr>
@@ -2222,11 +2338,11 @@
                   </tbody>
                 </table>
               </div>
-              <div class="px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span>หน้า ${state.studentPage} จาก ${totalPages} (${filtered.length.toLocaleString()} รายการ)</span>
+              <div class="px-4 sm:px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+                <span>หน้า ${state.studentPage}/${totalPages} (${filtered.length.toLocaleString()} คน)</span>
                 <div class="flex items-center gap-1.5">
-                  <button onclick="state.studentPage=Math.max(1,state.studentPage-1); renderStudentsPage(document.getElementById('page-content')); refreshIcons();" ${state.studentPage <= 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-slate-200 font-bold disabled:opacity-40">ก่อนหน้า</button>
-                  <button onclick="state.studentPage=Math.min(${totalPages},state.studentPage+1); renderStudentsPage(document.getElementById('page-content')); refreshIcons();" ${state.studentPage >= totalPages ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-slate-200 font-bold disabled:opacity-40">ถัดไป</button>
+                  <button onclick="state.studentPage=Math.max(1,state.studentPage-1); renderPageById('students');" ${state.studentPage <= 1 ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-slate-200 font-bold disabled:opacity-40">ก่อนหน้า</button>
+                  <button onclick="state.studentPage=Math.min(${totalPages},state.studentPage+1); renderPageById('students');" ${state.studentPage >= totalPages ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-slate-200 font-bold disabled:opacity-40">ถัดไป</button>
                 </div>
               </div>
             `}
@@ -2287,12 +2403,11 @@
       };
       if (existing) state.students[state.students.findIndex(s => s.id === existing.id)] = obj;
       else state.students.push(obj);
+      closeModal();
+      renderCurrentPagePreserveScroll();
+      showToast('บันทึกข้อมูลนักเรียนเรียบร้อยแล้ว');
       await dbPut('students', obj);
       await addAuditLog(existing ? 'UPDATE_STUDENT' : 'CREATE_STUDENT', 'STUDENT', obj.id, `${existing ? 'แก้ไข' : 'เพิ่ม'}ข้อมูลนักเรียน ${obj.studentCode} ${obj.firstName}`);
-      closeModal();
-      showToast('บันทึกข้อมูลนักเรียนเรียบร้อยแล้ว');
-      renderStudentsPage(document.getElementById('page-content'));
-      refreshIcons();
     }
 
     async function deactivateStudent(studentId) {
@@ -2301,11 +2416,10 @@
       const ok = await showConfirm({ title: 'ปิดใช้งานข้อมูลนักเรียน', message: `ปิดใช้งาน "${st.firstName} ${st.lastName}" หรือไม่?`, okText: 'ยืนยันปิดใช้งาน' });
       if (!ok) return;
       st.status = 'INACTIVE';
-      await dbPut('students', st);
       closeModal();
+      renderCurrentPagePreserveScroll();
       showToast('ปิดใช้งานข้อมูลนักเรียนแล้ว');
-      renderStudentsPage(document.getElementById('page-content'));
-      refreshIcons();
+      await dbPut('students', st);
     }
 
     function openStudentProfileModal(studentId) {
@@ -2349,7 +2463,6 @@
       `, 'max-w-xl');
     }
 
-    /* ----- SMART STUDENT IMPORT (PASTE/TYPE + EXCEL/CSV) ----- */
     let pendingStudentImport = [];
 
     function openImportStudentsModal() {
@@ -2381,7 +2494,7 @@
 
           <div class="p-3.5 rounded-2xl bg-brand-50/50 border border-brand-100 space-y-2">
             <label class="block text-xs font-bold text-brand-900">วิธีที่ 2: พิมพ์หรือวางรายชื่อจาก Google Sheets / Excel (บรรทัดละ 1 คน)</label>
-            <p class="text-[11px] text-slate-500">รูปแบบที่รองรับ: <code>รหัสนักเรียน [Tab/คอมม่า] ชื่อ-สกุล [Tab/คอมม่า] ห้องเรียน</code> หรือ <code>รหัส, คำนำหน้า, ชื่อ, นามสกุล, ห้อง</code></p>
+            <p class="text-[11px] text-slate-500">รูปแบบที่รองรับ: <code>รหัสนักเรียน [Tab/คอมม่า] ชื่อ-สกุล [Tab/คอมม่า] ห้องเรียน</code></p>
             <textarea id="imp-stu-paste" rows="6" placeholder="69001&#9;นายสมชาย ใจดี&#9;ม.4/1&#10;69002&#9;นางสาวสมหญิง รักเรียน&#9;ม.4/1" class="w-full p-3 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none focus:border-brand-600"></textarea>
             <button type="button" onclick="previewPastedStudents()" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">ตรวจสอบข้อมูลที่วาง</button>
           </div>
@@ -2431,14 +2544,12 @@
       const errors = [];
       pendingStudentImport = [];
 
-      // ลบคอลัมน์ว่างด้านซ้ายสุดออก (กรณีชีตเริ่มที่คอลัมน์ B)
       const trimmedRows = rawRows.map(r => {
         const copy = [...r];
         while (copy.length > 0 && copy[0] === '') copy.shift();
         return copy;
       }).filter(r => r.length > 0);
 
-      // ตรวจดูว่าแถวแรกเป็นหัวตารางหรือไม่
       let startIdx = 0;
       let colMap = null;
       if (trimmedRows.length > 0) {
@@ -2482,8 +2593,6 @@
           gradeLevel = colMap.grade !== undefined ? String(r[colMap.grade] ?? '').trim() : '';
           subgroup = colMap.subgroup !== undefined ? String(r[colMap.subgroup] ?? '').trim() : '';
         } else {
-          // โหมดไม่มีหัวตาราง: เดาอัตโนมัติจากรูปแบบที่พบบ่อย
-          // [0]=รหัส, [1]=ชื่อ-สกุล หรือ คำนำหน้า, ...
           code = r[0] || '';
           if (r.length >= 5 && ['นาย', 'นางสาว', 'เด็กชาย', 'เด็กหญิง', 'ด.ช.', 'ด.ญ.', 'น.ส.'].includes(r[1])) {
             prefix = r[1]; firstName = r[2] || ''; lastName = r[3] || '';
@@ -2543,13 +2652,12 @@
         }
       });
       state.students = Array.from(byCode.values());
+      closeModal();
+      renderCurrentPagePreserveScroll();
       showToast('กำลังบันทึกข้อมูลนักเรียน...', 'info');
       await dbPutMany('students', toSave);
       await addAuditLog('IMPORT_STUDENTS', 'STUDENT', 'BATCH', `นำเข้ารายชื่อนักเรียน ${toSave.length} รายการ`);
-      closeModal();
       showToast(`นำเข้ารายชื่อนักเรียนสำเร็จ ${toSave.length} รายการ`);
-      renderStudentsPage(document.getElementById('page-content'));
-      refreshIcons();
     }
 
     /* =====================================================================
@@ -2568,13 +2676,28 @@
         <div class="space-y-4">
           <div><h1 class="text-xl font-extrabold text-slate-900">ประวัติการมาสาย</h1><p class="text-xs text-slate-500">ภาคเรียน ${escapeHtml(ay.displayName)} (${filtered.length} รายการ)</p></div>
           <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3">
-            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.historySearch)}" oninput="state.historySearch=this.value; renderHistoryPage(document.getElementById('page-content')); refreshIcons();" placeholder="ค้นหาชื่อนักเรียน รหัส ห้องเรียน หรือชื่อผู้ตรวจ..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
-            <input type="date" value="${state.historyDateFilter}" onchange="state.historyDateFilter=this.value; renderHistoryPage(document.getElementById('page-content')); refreshIcons();" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            ${state.historyDateFilter ? `<button onclick="state.historyDateFilter=''; renderHistoryPage(document.getElementById('page-content')); refreshIcons();" class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">ล้างวันที่</button>` : ''}
+            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.historySearch)}" oninput="state.historySearch=this.value; renderPageById('history');" placeholder="ค้นหาชื่อนักเรียน รหัส ห้องเรียน หรือชื่อผู้ตรวจ..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+            <input type="date" value="${state.historyDateFilter}" onchange="state.historyDateFilter=this.value; renderPageById('history');" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
+            ${state.historyDateFilter ? `<button onclick="state.historyDateFilter=''; renderPageById('history');" class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">ล้างวันที่</button>` : ''}
           </div>
           <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
             ${filtered.length === 0 ? `<div class="p-10 text-center text-xs text-slate-400">ไม่พบประวัติการมาสาย</div>` : `
-              <div class="overflow-x-auto">
+              <div class="sm:hidden divide-y divide-slate-100">
+                ${filtered.slice(0, 100).map(r => `
+                  <div class="p-4 flex items-start justify-between gap-3 ${r.status === 'VOIDED' ? 'opacity-55' : ''}">
+                    <div class="min-w-0" onclick="openStudentProfileModal('${r.studentId}')">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="text-sm font-bold text-slate-900">${escapeHtml(r.studentName)}</span>
+                        <span class="px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">ครั้งที่ ${r.cumulativeCountSnapshot}</span>
+                      </div>
+                      <div class="text-[11px] text-slate-500 mt-1">${escapeHtml(r.classroom)}${r.subgroup ? ` (${escapeHtml(r.subgroup)})` : ''} • ${formatThaiDate(r.lateDate)} ${escapeHtml(r.lateTime)} น.</div>
+                      <div class="text-[11px] text-slate-400 mt-0.5">ผู้ตรวจ: ${escapeHtml(r.recordedByName)} ${r.status === 'VOIDED' ? '• (ยกเลิกแล้ว)' : ''}</div>
+                    </div>
+                    ${r.status === 'ACTIVE' ? `<button onclick="voidLateRecord('${r.id}')" class="px-2.5 py-1.5 rounded-xl border border-red-200 text-red-600 text-xs font-bold shrink-0">ยกเลิก</button>` : ''}
+                  </div>
+                `).join('')}
+              </div>
+              <div class="hidden sm:block overflow-x-auto">
                 <table class="w-full text-left text-sm">
                   <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold"><tr><th class="px-5 py-3">วันที่ / เวลา</th><th class="px-4 py-3">นักเรียน</th><th class="px-4 py-3">ห้อง</th><th class="px-4 py-3 text-center">ครั้งที่</th><th class="px-4 py-3">ผู้ตรวจ</th><th class="px-4 py-3 text-center">สถานะ</th><th class="px-5 py-3 text-right">จัดการ</th></tr></thead>
                   <tbody class="divide-y divide-slate-100">
@@ -2673,7 +2796,7 @@
     }
 
     /* =====================================================================
-       15. PAGE 7: INSPECTORS / STUDENT COUNCIL (SMART COLUMN DETECTION!)
+       15. PAGE 7: INSPECTORS / STUDENT COUNCIL
     ===================================================================== */
     function renderInspectorsPage(container) {
       const activeUsers = state.users.filter(u => u.isActive !== false);
@@ -2741,12 +2864,11 @@
       };
       if (existing) state.users[state.users.findIndex(x => x.id === existing.id)] = obj;
       else state.users.push(obj);
-      await dbPut('users', obj);
       if (state.currentUser?.id === obj.id) { state.currentUser = obj; updateUserChrome(); }
       closeModal();
+      renderCurrentPagePreserveScroll();
       showToast('บันทึกข้อมูลผู้ตรวจเรียบร้อยแล้ว');
-      renderInspectorsPage(document.getElementById('page-content'));
-      refreshIcons();
+      await dbPut('users', obj);
     }
 
     async function deleteInspector(userId) {
@@ -2755,11 +2877,10 @@
       const ok = await showConfirm({ title: 'ลบรายชื่อผู้ตรวจ', message: `ต้องการลบ "${u.fullName}" ออกจากระบบใช่หรือไม่?`, okText: 'ลบรายชื่อ' });
       if (!ok) return;
       u.isActive = false;
-      await dbPut('users', u);
       closeModal();
+      renderCurrentPagePreserveScroll();
       showToast('ลบรายชื่อผู้ตรวจแล้ว');
-      renderInspectorsPage(document.getElementById('page-content'));
-      refreshIcons();
+      await dbPut('users', u);
     }
 
     function extractInspectorsFromRows(rows) {
@@ -2767,9 +2888,7 @@
       rows.forEach(r => {
         const nonEmpty = r.map(c => String(c ?? '').trim()).filter(c => c !== '');
         if (nonEmpty.length === 0) return;
-        // หา URL รูปโปรไฟล์จากคอลัมน์ใดก็ได้ในแถว
         const urlCell = nonEmpty.find(c => /^https?:\/\//i.test(c)) || '';
-        // หาชื่อ-สกุล (ช่องแรกที่ไม่ใช่ URL และไม่ใช่ตัวเลขล้วน)
         const nameCell = nonEmpty.find(c => c !== urlCell && !/^\d+$/.test(c)) || '';
         if (!nameCell) return;
         if (nameCell.includes('ชื่อ-สกุล') || nameCell.includes('รูปโปรไฟล์') || nameCell === 'ชื่อ') return;
@@ -2834,13 +2953,12 @@
         }
       });
       state.users = Array.from(byName.values());
+      closeModal();
+      renderCurrentPagePreserveScroll();
       showToast('กำลังบันทึกรายชื่อผู้ตรวจ...', 'info');
       await dbPutMany('users', toSave);
       await addAuditLog('IMPORT_USERS', 'USER', 'BATCH', `นำเข้ารายชื่อผู้ตรวจ/สภานักเรียน ${toSave.length} คน`);
-      closeModal();
       showToast(`นำเข้ารายชื่อผู้ตรวจสำเร็จ ${toSave.length} คน`);
-      renderInspectorsPage(document.getElementById('page-content'));
-      refreshIcons();
     }
 
     /* =====================================================================
@@ -2855,7 +2973,7 @@
           <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h3 class="text-sm font-bold text-slate-900 flex items-center gap-2"><i data-lucide="database" class="w-4 h-4 text-emerald-600"></i> การเชื่อมต่อ Google Apps Script & Google Sheets</h3>
-              <p class="text-[11px] text-slate-500 mt-0.5">${gasUrl ? (cloudConnected ? `เชื่อมต่อแล้ว: ${escapeHtml(cloudSheetName || 'Google Sheets')}` : 'ตั้งค่า URL แล้ว แต่ยังเชื่อมต่อไม่ได้') : 'ยังไม่ได้เชื่อมต่อ Google Sheets (โหมดในเครื่อง)'}</p>
+              <p class="text-[11px] text-slate-500 mt-0.5">${gasUrl ? (cloudConnected ? `ออนไลน์ (ซิงก์อัตโนมัติทุก 15 วินาที): ${escapeHtml(cloudSheetName || 'Google Sheets')}` : 'ตั้งค่า URL แล้ว แต่ยังเชื่อมต่อไม่ได้') : 'ยังไม่ได้เชื่อมต่อ Google Sheets (โหมดในเครื่อง)'}</p>
             </div>
             <button onclick="openGasConfigModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">ตั้งค่า Web App URL</button>
           </div>
@@ -2913,9 +3031,9 @@
       state.settings.preventDuplicateSameDay = document.getElementById('set-dup').checked;
       const newCouncilPw = document.getElementById('set-council-pw').value.trim();
       if (newCouncilPw) state.settings.defaultCouncilPasswordHash = await hashPassword(newCouncilPw);
-      await dbPut('settings', state.settings);
       applyBranding();
       showToast('บันทึกการตั้งค่าเรียบร้อยแล้ว');
+      await dbPut('settings', state.settings);
     }
 
     async function saveBottleRules() {
@@ -2929,10 +3047,9 @@
       const nextVersion = (state.bottleRules.reduce((m, r) => Math.max(m, r.version || 0), 0)) + 1;
       const newRule = { id: uid('rule'), version: nextVersion, name: `เกณฑ์เวอร์ชัน ${nextVersion}`, mode, tiers, effectiveFrom: getBangkokDateParts().dateStr, isActive: true, createdAt: getBangkokDateParts().iso };
       state.bottleRules = [...updatedOld, newRule];
-      await dbPutMany('bottleRules', state.bottleRules);
+      renderCurrentPagePreserveScroll();
       showToast(`บันทึกเกณฑ์เวอร์ชัน ${nextVersion} เรียบร้อยแล้ว`);
-      renderSettingsPage(document.getElementById('page-content'));
-      refreshIcons();
+      await dbPutMany('bottleRules', state.bottleRules);
     }
 
     async function exportBackupJSON() {
@@ -2954,7 +3071,7 @@
         try {
           const data = JSON.parse(e.target.result);
           for (const s of STORES) { if (Array.isArray(data[s])) await dbReplaceStore(s, data[s]); }
-          await loadAllData(); applyBranding();
+          await loadAllData(false); applyBranding();
           showToast('กู้คืนฐานข้อมูลเรียบร้อยแล้ว'); navigateTo('dashboard');
         } catch (err) { showToast('ไฟล์สำรองข้อมูลไม่ถูกต้อง: ' + err.message, 'error'); }
       };
@@ -2995,7 +3112,6 @@
 
     async function initApp() {
       try {
-        // 1. เปิดหน้าเว็บทันทีจากข้อมูลในเครื่อง (ไม่ต้องรอหน้าจอโหลดเต็มจอ)
         await loadLocalDataIntoState();
         applyBranding();
         const savedUid = sessionStorage.getItem('kmcheck_session_uid');
@@ -3004,21 +3120,20 @@
         else { document.getElementById('login-view').classList.remove('hidden'); }
         refreshIcons();
 
-        // 2. ซิงก์ข้อมูลล่าสุดจาก Google Sheets แบบเงียบๆ เบื้องหลัง
         if (getGasApiUrl()) {
-          await loadAllData();
+          await loadAllData(false);
           applyBranding();
           if (state.currentUser) {
             const fresh = state.users.find(u => u.id === state.currentUser.id);
             if (fresh) { state.currentUser = fresh; updateUserChrome(); }
-            navigateTo(state.currentPage);
+            if (!isUserInteractingWithForm()) renderCurrentPagePreserveScroll();
           } else {
             const dd = document.getElementById('login-user-dropdown');
             if (dd && !dd.classList.contains('hidden')) {
               renderLoginUserDropdown(document.getElementById('login-user-search')?.value || '');
             }
           }
-          refreshIcons();
+          startAutoSyncLoop();
         }
       } catch (err) {
         console.error('Init failed:', err);
