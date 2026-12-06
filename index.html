@@ -47,13 +47,9 @@
 </head>
 <body class="min-h-screen antialiased selection:bg-brand-100 selection:text-brand-900">
 
-  <!-- LOADING OVERLAY -->
-  <div id="global-loader" class="fixed inset-0 z-[100] bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center gap-3 transition-opacity duration-300">
-    <div class="w-16 h-16 rounded-2xl bg-white shadow-md border border-brand-100 p-2 flex items-center justify-center">
-      <img src="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" alt="โรงเรียนคำม่วง" class="w-full h-full object-contain" onerror="this.src='https://placehold.co/64x64/b91c1c/ffffff?text=KM'" />
-    </div>
-    <div class="w-7 h-7 border-[3px] border-brand-200 border-t-brand-700 rounded-full animate-spin"></div>
-    <p id="loader-text" class="text-sm font-medium text-slate-600">กำลังเชื่อมต่อข้อมูล KM Check...</p>
+  <!-- SUBTLE TOP SYNC BAR -->
+  <div id="top-sync-bar" class="hidden fixed top-0 left-0 right-0 z-[100] h-1 bg-brand-100 overflow-hidden">
+    <div class="h-full w-1/3 bg-brand-600 animate-pulse rounded-r-full"></div>
   </div>
 
   <!-- TOAST CONTAINER -->
@@ -146,11 +142,6 @@
           <i data-lucide="log-in" class="w-4 h-4"></i>
           <span>เข้าสู่ระบบ</span>
         </button>
-
-        <div class="flex items-center justify-between pt-1 text-[11px] text-slate-400">
-          <span id="login-cloud-status" class="flex items-center gap-1.5"></span>
-          <button type="button" onclick="openGasConfigModal()" class="text-brand-700 hover:underline font-semibold">ตั้งค่า API ชีต</button>
-        </div>
       </form>
     </div>
 
@@ -578,18 +569,22 @@
 
     function updateCloudStatusUI() {
       const hasUrl = Boolean(getGasApiUrl());
-      const loginEl = document.getElementById('login-cloud-status');
       const sideEl = document.getElementById('sidebar-cloud-label');
-      let html = '';
+      if (!sideEl) return;
       if (!hasUrl) {
-        html = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>โหมดในเครื่อง (ยังไม่เชื่อมชีต)</span>`;
+        sideEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400"></span><span>โหมดในเครื่อง</span>`;
       } else if (cloudConnected) {
-        html = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span class="truncate">Google Sheets: ${escapeHtml(cloudSheetName || 'เชื่อมต่อแล้ว')}</span>`;
+        sideEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>ซิงก์ข้อมูลแล้ว</span>`;
       } else {
-        html = `<span class="w-2 h-2 rounded-full bg-red-500"></span><span>เชื่อมต่อ Google Sheets ไม่ได้</span>`;
+        sideEl.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-500"></span><span>ซิงก์ไม่สำเร็จ</span>`;
       }
-      if (loginEl) loginEl.innerHTML = html;
-      if (sideEl) sideEl.innerHTML = html;
+    }
+
+    function setTopSyncLoading(isLoading) {
+      const bar = document.getElementById('top-sync-bar');
+      const icon = document.getElementById('header-sync-icon');
+      if (bar) bar.classList.toggle('hidden', !isLoading);
+      if (icon) icon.classList.toggle('animate-spin', isLoading);
     }
 
     /* =====================================================================
@@ -683,9 +678,36 @@
       state.auditLogs = [];
     }
 
+    async function loadLocalDataIntoState() {
+      const dataMap = {};
+      const arrs = await Promise.all(STORES.map(s => localGetAll(s)));
+      STORES.forEach((s, idx) => { dataMap[s] = arrs[idx]; });
+      await hydrateStateFromDataMap(dataMap, false);
+    }
+
+    async function hydrateStateFromDataMap(dataMap, pushIfEmpty = false) {
+      if (!dataMap.settings || dataMap.settings.length === 0 || !dataMap.users || dataMap.users.length === 0) {
+        await createDefaultInitialData(pushIfEmpty);
+      } else {
+        const sObj = dataMap.settings.find(x => x.key === 'main') || dataMap.settings[0];
+        state.settings = { ...state.settings, ...sObj };
+        if (!state.settings.logoUrl) state.settings.logoUrl = DEFAULT_LOGO_URL;
+        state.academicYears = (dataMap.academicYears || []).map(normalizeAY);
+        state.classrooms = (dataMap.classrooms || []).filter(c => c.isActive !== false);
+        state.users = dataMap.users || [];
+        state.students = dataMap.students || [];
+        state.lateRecords = dataMap.lateRecords || [];
+        state.bottleRules = dataMap.bottleRules || [];
+        state.bottleSubmissions = dataMap.bottleSubmissions || [];
+        state.auditLogs = (dataMap.auditLogs || []).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+      }
+      updateCloudStatusUI();
+    }
+
     async function loadAllData() {
       let dataMap = null;
       if (getGasApiUrl()) {
+        setTopSyncLoading(true);
         try {
           const res = await gasGet('syncAll');
           if (res && res.data) {
@@ -702,37 +724,21 @@
         } catch (err) {
           console.warn('Cloud sync failed, fallback to local:', err);
           cloudConnected = false;
+        } finally {
+          setTopSyncLoading(false);
         }
       }
 
       if (!dataMap) {
-        dataMap = {};
-        const arrs = await Promise.all(STORES.map(s => localGetAll(s)));
-        STORES.forEach((s, idx) => { dataMap[s] = arrs[idx]; });
-      }
-
-      if (!dataMap.settings || dataMap.settings.length === 0 || !dataMap.users || dataMap.users.length === 0) {
-        await createDefaultInitialData(cloudConnected);
+        await loadLocalDataIntoState();
       } else {
-        const sObj = dataMap.settings.find(x => x.key === 'main') || dataMap.settings[0];
-        state.settings = { ...state.settings, ...sObj };
-        if (!state.settings.logoUrl) state.settings.logoUrl = DEFAULT_LOGO_URL;
-        state.academicYears = dataMap.academicYears || [];
-        state.classrooms = (dataMap.classrooms || []).filter(c => c.isActive !== false);
-        state.users = dataMap.users || [];
-        state.students = dataMap.students || [];
-        state.lateRecords = dataMap.lateRecords || [];
-        state.bottleRules = dataMap.bottleRules || [];
-        state.bottleSubmissions = dataMap.bottleSubmissions || [];
-        state.auditLogs = (dataMap.auditLogs || []).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+        await hydrateStateFromDataMap(dataMap, cloudConnected);
       }
-      updateCloudStatusUI();
     }
 
     async function manualSyncFromCloud() {
       if (!getGasApiUrl()) return openGasConfigModal();
-      const icon = document.getElementById('header-sync-icon');
-      if (icon) icon.classList.add('animate-spin');
+      setTopSyncLoading(true);
       try {
         await loadAllData();
         applyBranding();
@@ -741,9 +747,9 @@
           if (fresh) { state.currentUser = fresh; updateUserChrome(); }
           navigateTo(state.currentPage);
         }
-        showToast(cloudConnected ? 'ซิงก์ข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว' : 'ไม่สามารถเชื่อมต่อ Google Sheets ได้', cloudConnected ? 'success' : 'warning');
+        showToast(cloudConnected ? 'ซิงก์ข้อมูลล่าสุดเรียบร้อยแล้ว' : 'ไม่สามารถเชื่อมต่อ Google Sheets ได้', cloudConnected ? 'success' : 'warning');
       } finally {
-        if (icon) icon.classList.remove('animate-spin');
+        setTopSyncLoading(false);
       }
     }
 
@@ -788,17 +794,12 @@
       const url = document.getElementById('gas-url-input').value.trim();
       setGasApiUrl(url);
       closeModal();
-      const loader = document.getElementById('global-loader');
-      loader.classList.remove('hidden', 'opacity-0');
-      document.getElementById('loader-text').textContent = 'กำลังซิงก์ข้อมูลจาก Google Sheets...';
       try {
         await loadAllData();
         applyBranding();
         if (state.currentUser) navigateTo(state.currentPage);
         showToast(url ? (cloudConnected ? 'เชื่อมต่อ Google Sheets เรียบร้อยแล้ว' : 'บันทึก URL แล้ว แต่ยังเชื่อมต่อไม่ได้') : 'เปลี่ยนเป็นโหมดในเครื่องแล้ว', cloudConnected || !url ? 'success' : 'warning');
       } finally {
-        loader.classList.add('opacity-0');
-        setTimeout(() => loader.classList.add('hidden'), 300);
         refreshIcons();
       }
     }
@@ -806,16 +807,21 @@
     /* =====================================================================
        4. BUSINESS LOGIC: CLASSROOMS, RULES, STATS, AUDIT
     ===================================================================== */
-    function getAllRoomLabels() {
-      const set = new Set();
-      state.classrooms.filter(c => c.isActive !== false).forEach(c => {
-        set.add(c.subgroup ? `${c.name} (${c.subgroup})` : c.name);
-      });
-      state.students.filter(s => s.status !== 'INACTIVE').forEach(s => {
-        const lbl = getRoomLabel(s);
-        if (lbl && lbl !== '-') set.add(lbl);
-      });
-      return Array.from(set).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+    function normalizeAY(ay) {
+      if (!ay) return { id: 'ay_2569_2', displayName: '2/2569', yearLabel: '2569', term: '2', isCurrent: true, status: 'ACTIVE' };
+      const term = String(ay.term || '2').replace(/^'/, '').trim();
+      const year = String(ay.yearLabel || '2569').replace(/^'/, '').trim();
+      let disp = String(ay.displayName || '').replace(/^'/, '').trim();
+      // แก้กรณี Google Sheets แปลง "2/2569" เป็นวันที่/เลขยาวๆ
+      if (!disp || disp.length > 10 || disp.includes('T') || disp.includes('-') || disp.includes('GMT')) {
+        disp = `${term}/${year}`;
+      }
+      return { ...ay, term, yearLabel: year, displayName: disp };
+    }
+
+    function getCurrentAY() {
+      const found = state.academicYears.find(a => a.id === state.settings.currentAcademicYearId) || state.academicYears[0];
+      return normalizeAY(found);
     }
 
     function getAllGradeLevels() {
@@ -823,6 +829,41 @@
       state.classrooms.filter(c => c.isActive !== false).forEach(c => { if (c.gradeLevel) set.add(c.gradeLevel); });
       state.students.filter(s => s.status !== 'INACTIVE').forEach(s => { if (s.gradeLevel) set.add(s.gradeLevel); });
       return Array.from(set).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+    }
+
+    function getAllRoomLabels() {
+      const set = new Set();
+      state.classrooms.filter(c => c.isActive !== false).forEach(c => {
+        const label = c.subgroup ? `${c.name} (${c.subgroup})` : c.name;
+        if (label) set.add(label);
+      });
+      state.students.filter(s => s.status !== 'INACTIVE').forEach(s => {
+        const label = getRoomLabel(s);
+        if (label && label !== '-') set.add(label);
+      });
+      return Array.from(set).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+    }
+
+    /* คำนวณเลขที่อัตโนมัติแยกตามห้อง โดยเรียงจากเลขประจำตัวนักเรียนจากน้อยไปมาก */
+    function getStudentSeatNumberMap() {
+      const byRoom = new Map();
+      state.students
+        .filter(s => s.status !== 'INACTIVE')
+        .forEach(s => {
+          const room = getRoomLabel(s);
+          if (!byRoom.has(room)) byRoom.set(room, []);
+          byRoom.get(room).push(s);
+        });
+      const seatMap = new Map();
+      byRoom.forEach(list => {
+        list.sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
+        list.forEach((st, idx) => seatMap.set(st.id, idx + 1));
+      });
+      return seatMap;
+    }
+
+    function getStudentSeatNumber(studentId) {
+      return getStudentSeatNumberMap().get(studentId) || '-';
     }
 
     function getActiveRule() {
@@ -846,10 +887,6 @@
         const t = tiers.find(x => lateCount >= x.min && (x.max === null || x.max === '' || lateCount <= x.max)) || tiers[tiers.length - 1];
         return Number(t?.bottles || 0);
       }
-    }
-
-    function getCurrentAY() {
-      return state.academicYears.find(a => a.id === state.settings.currentAcademicYearId) || state.academicYears[0] || { id: 'ay_2569_2', displayName: '2/2569', yearLabel: '2569', term: '2' };
     }
 
     function getStudentStats(studentId, ayId = getCurrentAY().id) {
@@ -1094,7 +1131,7 @@
     ===================================================================== */
     const NAV_ITEMS = [
       { id: 'dashboard', label: 'หน้าหลัก / ภาพรวม', icon: 'layout-dashboard', adminOnly: false },
-      { id: 'checkin', label: 'จุดตรวจหน้าโรงเรียน', icon: 'clock-alert', adminOnly: false },
+      { id: 'checkin', label: 'บันทึกการมาสาย', icon: 'clock-alert', adminOnly: false },
       { id: 'bottles', label: 'บันทึกส่งขวด', icon: 'recycle', adminOnly: false },
       { id: 'students', label: 'จัดการนักเรียน', icon: 'users', adminOnly: false },
       { id: 'classrooms', label: 'ตั้งค่าห้องเรียน', icon: 'door-open', adminOnly: true },
@@ -1262,7 +1299,7 @@
                 <p class="text-xs text-red-100/90 mt-1">${formatThaiDate(todayStr, true)}</p>
               </div>
               <div class="flex items-center gap-2">
-                <button onclick="navigateTo('checkin')" class="px-4 py-2.5 rounded-2xl bg-white text-brand-800 hover:bg-red-50 font-bold text-xs sm:text-sm shadow-sm flex items-center gap-2 transition"><i data-lucide="clock-alert" class="w-4 h-4"></i><span>จุดตรวจหน้าโรงเรียน</span></button>
+                <button onclick="navigateTo('checkin')" class="px-4 py-2.5 rounded-2xl bg-white text-brand-800 hover:bg-red-50 font-bold text-xs sm:text-sm shadow-sm flex items-center gap-2 transition"><i data-lucide="clock-alert" class="w-4 h-4"></i><span>บันทึกการมาสาย</span></button>
                 <button onclick="navigateTo('bottles')" class="px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 text-white border border-white/25 font-bold text-xs sm:text-sm flex items-center gap-2 transition"><i data-lucide="recycle" class="w-4 h-4"></i><span>รับส่งขวด</span></button>
               </div>
             </div>
@@ -1439,12 +1476,12 @@
             <div class="flex items-center justify-between gap-2 mb-3">
               <div class="flex items-center gap-3">
                 <div class="w-11 h-11 rounded-2xl bg-white text-brand-700 flex items-center justify-center shadow-sm shrink-0">
-                  <i data-lucide="shield-alert" class="w-6 h-6"></i>
+                  <i data-lucide="clock-alert" class="w-6 h-6"></i>
                 </div>
                 <div>
-                  <h1 class="text-lg sm:text-xl font-extrabold leading-tight">จุดตรวจมาสายหน้าโรงเรียน</h1>
+                  <h1 class="text-lg sm:text-xl font-extrabold leading-tight">บันทึกการมาสาย</h1>
                   <div class="flex items-center gap-2 mt-0.5">
-                    <span class="px-2 py-0.5 rounded-full bg-white/20 text-[11px] font-bold">เช็กทันที</span>
+                    <span class="px-2 py-0.5 rounded-full bg-white/20 text-[11px] font-bold">รายวัน</span>
                     <span class="text-xs text-red-100">บันทึกแล้ววันนี้ ${dateRecords.length} คน</span>
                   </div>
                 </div>
@@ -1542,6 +1579,7 @@
       }
 
       const ayId = getCurrentAY().id;
+      const seatMap = getStudentSeatNumberMap();
       const matches = state.students
         .filter(s => s.status !== 'INACTIVE')
         .filter(s => !roomFilter || getRoomLabel(s) === roomFilter)
@@ -1550,7 +1588,12 @@
           (s.firstName || '').toLowerCase().includes(q) ||
           (s.lastName || '').toLowerCase().includes(q) ||
           (`${s.firstName} ${s.lastName}`).toLowerCase().includes(q) ||
-          getRoomLabel(s).toLowerCase().includes(q)
+          getRoomLabel(s).toLowerCase().includes(q) ||
+          (`เลขที่ ${seatMap.get(s.id) || ''}`).includes(q)
+        )
+        .sort((a, b) =>
+          getRoomLabel(a).localeCompare(getRoomLabel(b), 'th', { numeric: true }) ||
+          String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true })
         )
         .slice(0, 30);
 
@@ -1562,19 +1605,26 @@
       const recordedSet = window._recordedTodaySet || new Set();
       resBox.innerHTML = matches.map(st => {
         const stats = getStudentStats(st.id, ayId);
+        const seatNo = seatMap.get(st.id) || '-';
         const alreadyToday = recordedSet.has(st.id);
         const nextBottles = calculateBottlesByRule(stats.lateCount + 1);
         return `
           <button type="button" onclick="openGateConfirmModal('${st.id}')" class="w-full p-3.5 rounded-2xl border text-left ${alreadyToday ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200/80 hover:border-brand-400 bg-white'} flex items-center justify-between gap-3 transition active:scale-[0.99]">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="text-sm font-extrabold text-slate-900">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</span>
-                <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">${escapeHtml(getRoomLabel(st))}</span>
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
+                <span class="text-[8px] font-medium text-slate-400 leading-none">เลขที่</span>
+                <span class="leading-tight">${seatNo}</span>
               </div>
-              <div class="text-[11px] text-slate-500 mt-1 flex items-center gap-2.5 flex-wrap">
-                <span>รหัส <b>${escapeHtml(st.studentCode)}</b></span>
-                <span>• มาสายแล้ว <b class="text-brand-700">${stats.lateCount} ครั้ง</b></span>
-                <span>• ค้าง <b class="${stats.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${stats.remainingBottles} ขวด</b></span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="text-sm font-extrabold text-slate-900">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">${escapeHtml(getRoomLabel(st))}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-1 flex items-center gap-2.5 flex-wrap">
+                  <span>รหัส <b>${escapeHtml(st.studentCode)}</b></span>
+                  <span>• มาสายแล้ว <b class="text-brand-700">${stats.lateCount} ครั้ง</b></span>
+                  <span>• ค้าง <b class="${stats.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${stats.remainingBottles} ขวด</b></span>
+                </div>
               </div>
             </div>
             <div class="shrink-0 text-right">
@@ -1600,7 +1650,7 @@
       const ayId = getCurrentAY().id;
       const roomStudents = state.students
         .filter(s => s.status !== 'INACTIVE' && getRoomLabel(s) === state.checkinSelectedRoom)
-        .sort((a, b) => (a.studentCode || '').localeCompare(b.studentCode || '', undefined, { numeric: true }));
+        .sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
       const recordedSet = new Set(dateRecords.map(r => r.studentId));
 
       body.innerHTML = `
@@ -1612,21 +1662,28 @@
                 ${rooms.map(r => `<option value="${escapeHtml(r)}" ${r === state.checkinSelectedRoom ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
               </select>
             </div>
-            <div class="text-xs text-slate-500">ทั้งหมด <b>${roomStudents.length}</b> คน • แตะชื่อเพื่อดูยอดขวดและกดยืนยัน</div>
+            <div class="text-xs text-slate-500">ทั้งหมด <b>${roomStudents.length}</b> คน • เรียงเลขที่ตามเลขประจำตัวอัตโนมัติ</div>
           </div>
 
           ${roomStudents.length === 0 ? `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200/80 text-xs text-slate-400">ยังไม่มีรายชื่อนักเรียนในห้อง ${escapeHtml(state.checkinSelectedRoom)}</div>` : `
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              ${roomStudents.map(st => {
+              ${roomStudents.map((st, idx) => {
+                const seatNo = idx + 1;
                 const already = recordedSet.has(st.id);
                 const stats = getStudentStats(st.id, ayId);
                 return `
                   <button type="button" onclick="openGateConfirmModal('${st.id}')" class="p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition ${
                     already ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-slate-200/80 hover:border-brand-400'
                   }">
-                    <div class="min-w-0">
-                      <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
-                      <div class="text-[11px] text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • มาสาย ${stats.lateCount} ครั้ง • ค้าง ${stats.remainingBottles} ขวด</div>
+                    <div class="flex items-center gap-3 min-w-0">
+                      <div class="w-9 h-9 rounded-xl ${already ? 'bg-emerald-100 text-emerald-800' : 'bg-brand-50 text-brand-800'} font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
+                        <span class="text-[8px] font-medium opacity-70 leading-none">เลขที่</span>
+                        <span class="leading-tight">${seatNo}</span>
+                      </div>
+                      <div class="min-w-0">
+                        <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • มาสาย ${stats.lateCount} ครั้ง • ค้าง ${stats.remainingBottles} ขวด</div>
+                      </div>
                     </div>
                     <div class="shrink-0">
                       ${already
@@ -1650,6 +1707,7 @@
       const ay = getCurrentAY();
       const nowParts = getBangkokDateParts();
       const stats = getStudentStats(studentId, ay.id);
+      const seatNo = getStudentSeatNumber(studentId);
       const alreadyToday = state.lateRecords.find(r => r.studentId === studentId && r.lateDate === state.checkinDate && r.status === 'ACTIVE');
 
       const nextCount = alreadyToday ? stats.lateCount : stats.lateCount + 1;
@@ -1661,7 +1719,7 @@
         <div class="space-y-4">
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
             <div>
-              <div class="text-base font-extrabold text-slate-900">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
+              <div class="text-base font-extrabold text-slate-900">เลขที่ ${seatNo} • ${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
               <div class="text-xs text-slate-600 mt-0.5">รหัส <b>${escapeHtml(st.studentCode)}</b> • ห้อง <b>${escapeHtml(getRoomLabel(st))}</b></div>
             </div>
             <button type="button" onclick="closeModal(); openStudentProfileModal('${st.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">ดูประวัติ</button>
@@ -1714,7 +1772,7 @@
           </div>
         </div>
       `;
-      openModal('ยืนยันการมาสาย • จุดตรวจหน้าโรงเรียน', html, 'max-w-md');
+      openModal('ยืนยันการบันทึกการมาสาย', html, 'max-w-md');
     }
 
     async function saveSingleLateCheckin(studentId) {
@@ -2088,13 +2146,17 @@
       const q = state.studentSearch.trim().toLowerCase();
       const grades = getAllGradeLevels();
       const rooms = getAllRoomLabels().filter(r => !state.studentFilterGrade || r.startsWith(state.studentFilterGrade));
+      const seatMap = getStudentSeatNumberMap();
 
       const filtered = state.students
         .filter(s => s.status !== 'INACTIVE')
         .filter(s => !state.studentFilterGrade || s.gradeLevel === state.studentFilterGrade)
         .filter(s => !state.studentFilterRoom || getRoomLabel(s) === state.studentFilterRoom)
         .filter(s => !q || (s.studentCode || '').toLowerCase().includes(q) || (`${s.firstName} ${s.lastName}`).toLowerCase().includes(q) || getRoomLabel(s).toLowerCase().includes(q))
-        .sort((a, b) => (a.studentCode || '').localeCompare(b.studentCode || '', undefined, { numeric: true }));
+        .sort((a, b) =>
+          getRoomLabel(a).localeCompare(getRoomLabel(b), 'th', { numeric: true }) ||
+          String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true })
+        );
 
       const pageSize = 25;
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -2136,14 +2198,16 @@
               <div class="overflow-x-auto">
                 <table class="w-full text-left text-sm">
                   <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
-                    <tr><th class="px-5 py-3">รหัสประจำตัว</th><th class="px-4 py-3">ชื่อ - นามสกุล</th><th class="px-4 py-3">ชั้น/ห้อง</th><th class="px-4 py-3 text-center">มาสาย</th><th class="px-4 py-3 text-center">ขวดค้าง</th><th class="px-5 py-3 text-right">จัดการ</th></tr>
+                    <tr><th class="px-4 py-3 text-center w-16">เลขที่</th><th class="px-4 py-3">รหัสประจำตัว</th><th class="px-4 py-3">ชื่อ - นามสกุล</th><th class="px-4 py-3">ชั้น/ห้อง</th><th class="px-4 py-3 text-center">มาสาย</th><th class="px-4 py-3 text-center">ขวดค้าง</th><th class="px-5 py-3 text-right">จัดการ</th></tr>
                   </thead>
                   <tbody class="divide-y divide-slate-100">
                     ${pageItems.map(st => {
                       const stats = getStudentStats(st.id, ay.id);
+                      const seatNo = seatMap.get(st.id) || '-';
                       return `
                         <tr class="hover:bg-slate-50/70">
-                          <td class="px-5 py-3 font-mono text-xs font-bold text-slate-700">${escapeHtml(st.studentCode)}</td>
+                          <td class="px-4 py-3 text-center font-extrabold text-brand-700">${seatNo}</td>
+                          <td class="px-4 py-3 font-mono text-xs font-bold text-slate-700">${escapeHtml(st.studentCode)}</td>
                           <td class="px-4 py-3 cursor-pointer" onclick="openStudentProfileModal('${st.id}')"><div class="font-bold text-slate-900 hover:text-brand-700">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div></td>
                           <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(getRoomLabel(st))}</td>
                           <td class="px-4 py-3 text-center font-bold ${stats.lateCount > 0 ? 'text-brand-700' : 'text-slate-400'}">${stats.lateCount}</td>
@@ -2248,6 +2312,7 @@
       const st = state.students.find(s => s.id === studentId);
       if (!st) return;
       const stats = getStudentStats(st.id);
+      const seatNo = getStudentSeatNumber(st.id);
       const lates = state.lateRecords.filter(r => r.studentId === st.id).map(r => ({ type: 'LATE', date: r.recordedAt || r.lateDate, title: `มาสาย (${formatThaiDate(r.lateDate)} ${r.lateTime} น.)`, detail: `ผู้ตรวจ: ${r.recordedByName}${r.notes ? ' • ' + r.notes : ''}`, status: r.status }));
       const subs = state.bottleSubmissions.filter(s => s.studentId === st.id).map(s => ({ type: 'BOTTLE', date: s.submittedAt, title: `ส่งขวด +${s.quantity} ขวด`, detail: `ผู้รับ: ${s.receivedByName}${s.notes ? ' • ' + s.notes : ''}`, status: s.status }));
       const timeline = [...lates, ...subs].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -2255,7 +2320,7 @@
       openModal('ประวัตินักเรียนรายบุคคล', `
         <div class="space-y-4">
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div><div class="text-base font-extrabold text-slate-900">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div><div class="text-xs text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • ห้อง ${escapeHtml(getRoomLabel(st))}</div></div>
+            <div><div class="text-base font-extrabold text-slate-900">เลขที่ ${seatNo} • ${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div><div class="text-xs text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • ห้อง ${escapeHtml(getRoomLabel(st))}</div></div>
             <div class="flex items-center gap-2">
               <button onclick="closeModal(); openBottleSubmitModal('${st.id}')" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ ส่งขวด</button>
               <button onclick="closeModal(); openGateConfirmModal('${st.id}')" class="px-3 py-2 rounded-xl bg-brand-700 text-white text-xs font-bold">+ มาสาย</button>
@@ -2574,12 +2639,13 @@
           .sort((a, b) => (b.lateDate + b.lateTime).localeCompare(a.lateDate + a.lateTime))
           .map(r => [formatThaiDate(r.lateDate), r.lateTime, String(r.studentCode), r.studentName, r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom, r.cumulativeCountSnapshot, r.recordedByName, r.notes || '-']);
       } else {
+        const seatMap = getStudentSeatNumberMap();
         title = type === 'pending_bottles' ? `รายงานนักเรียนค้างส่งขวด ปีการศึกษา ${ay.displayName}` : `รายงานสรุปการมาสายและยอดขวด ปีการศึกษา ${ay.displayName}`;
-        headers = ['รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ห้องเรียน', 'มาสาย (ครั้ง)', 'ต้องเก็บ (ขวด)', 'ส่งแล้ว (ขวด)', 'คงเหลือ (ขวด)', 'สถานะ'];
+        headers = ['เลขที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ห้องเรียน', 'มาสาย (ครั้ง)', 'ต้องเก็บ (ขวด)', 'ส่งแล้ว (ขวด)', 'คงเหลือ (ขวด)', 'สถานะ'];
         rows = state.students.filter(s => s.status !== 'INACTIVE').filter(s => !grade || s.gradeLevel === grade).filter(s => !room || getRoomLabel(s) === room)
-          .map(st => ({ st, ...getStudentStats(st.id, ay.id) })).filter(x => type === 'pending_bottles' ? x.remainingBottles > 0 : x.lateCount > 0)
-          .sort((a, b) => b.lateCount - a.lateCount)
-          .map(x => [String(x.st.studentCode), `${x.st.prefix || ''}${x.st.firstName} ${x.st.lastName}`, getRoomLabel(x.st), x.lateCount, x.requiredBottles, x.submittedBottles, x.remainingBottles, x.bottleStatusLabel]);
+          .map(st => ({ st, seatNo: seatMap.get(st.id) || '-', ...getStudentStats(st.id, ay.id) })).filter(x => type === 'pending_bottles' ? x.remainingBottles > 0 : x.lateCount > 0)
+          .sort((a, b) => getRoomLabel(a.st).localeCompare(getRoomLabel(b.st), 'th', { numeric: true }) || String(a.st.studentCode || '').localeCompare(String(b.st.studentCode || ''), undefined, { numeric: true }))
+          .map(x => [x.seatNo, String(x.st.studentCode), `${x.st.prefix || ''}${x.st.firstName} ${x.st.lastName}`, getRoomLabel(x.st), x.lateCount, x.requiredBottles, x.submittedBottles, x.remainingBottles, x.bottleStatusLabel]);
       }
       return { title, headers, rows };
     }
@@ -2929,21 +2995,34 @@
 
     async function initApp() {
       try {
-        await loadAllData();
+        // 1. เปิดหน้าเว็บทันทีจากข้อมูลในเครื่อง (ไม่ต้องรอหน้าจอโหลดเต็มจอ)
+        await loadLocalDataIntoState();
         applyBranding();
         const savedUid = sessionStorage.getItem('kmcheck_session_uid');
         const restoredUser = savedUid ? state.users.find(u => u.id === savedUid && u.isActive !== false) : null;
         if (restoredUser) { state.currentUser = restoredUser; enterApp(); }
         else { document.getElementById('login-view').classList.remove('hidden'); }
+        refreshIcons();
+
+        // 2. ซิงก์ข้อมูลล่าสุดจาก Google Sheets แบบเงียบๆ เบื้องหลัง
+        if (getGasApiUrl()) {
+          await loadAllData();
+          applyBranding();
+          if (state.currentUser) {
+            const fresh = state.users.find(u => u.id === state.currentUser.id);
+            if (fresh) { state.currentUser = fresh; updateUserChrome(); }
+            navigateTo(state.currentPage);
+          } else {
+            const dd = document.getElementById('login-user-dropdown');
+            if (dd && !dd.classList.contains('hidden')) {
+              renderLoginUserDropdown(document.getElementById('login-user-search')?.value || '');
+            }
+          }
+          refreshIcons();
+        }
       } catch (err) {
         console.error('Init failed:', err);
-        document.getElementById('loader-text').textContent = 'ไม่สามารถเปิดระบบได้: ' + err.message;
-        return;
-      } finally {
-        const loader = document.getElementById('global-loader');
-        loader.classList.add('opacity-0');
-        setTimeout(() => loader.classList.add('hidden'), 300);
-        refreshIcons();
+        showToast('ไม่สามารถโหลดข้อมูลได้: ' + err.message, 'error');
       }
     }
 
