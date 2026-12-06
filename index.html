@@ -32,15 +32,20 @@
   <script src="https://unpkg.com/lucide@latest"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
   <style>
     * { -webkit-tap-highlight-color: transparent; }
-    html, body {
+    html {
       font-family: 'Noto Sans Thai', system-ui, sans-serif;
       background-color: #f8fafc;
       color: #0f172a;
-      overflow-x: clip;
-      -webkit-overflow-scrolling: touch;
+    }
+    body {
+      font-family: 'Noto Sans Thai', system-ui, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      margin: 0;
     }
     .hero-red-gradient { background: linear-gradient(135deg, #b91c1c 0%, #dc2626 55%, #991b1b 100%); }
     .login-bg {
@@ -49,15 +54,20 @@
                   linear-gradient(180deg, #fff5f5 0%, #f8fafc 55%, #ffffff 100%);
     }
     .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
-    .page-bottom-space { padding-bottom: calc(8.5rem + env(safe-area-inset-bottom, 0px)); }
+    .page-bottom-space { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom, 0px)); }
     @media (min-width: 1024px) {
-      .page-bottom-space { padding-bottom: 2.5rem; }
+      .page-bottom-space { padding-bottom: 3rem; }
     }
     @media (max-width: 639px) {
       input[type="text"], input[type="password"], input[type="number"], input[type="url"],
       input[type="date"], input[type="time"], select, textarea {
         font-size: 16px !important;
       }
+    }
+    input[type="date"], input[type="time"] {
+      background-color: #ffffff;
+      min-height: 44px;
+      -webkit-appearance: none;
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -218,8 +228,13 @@
           <button onclick="navigateTo('dashboard')" class="flex items-center gap-2.5 text-left min-w-0 group">
             <img id="header-logo-img" src="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" alt="โรงเรียนคำม่วง" class="w-9 h-9 object-contain shrink-0 group-hover:scale-105 transition" onerror="this.src='https://placehold.co/36x36/b91c1c/ffffff?text=KM'" />
             <div class="leading-tight min-w-0">
-              <div class="text-[10px] font-medium text-slate-500">โรงเรียน</div>
-              <div id="header-school-short" class="text-sm font-extrabold text-slate-900 truncate">คำม่วง</div>
+              <!-- มือถือ: ขึ้น 2 บรรทัด -->
+              <div class="sm:hidden">
+                <div class="text-[10px] font-medium text-slate-500">โรงเรียน</div>
+                <div id="header-school-short" class="text-sm font-extrabold text-slate-900 truncate">คำม่วง</div>
+              </div>
+              <!-- iPad / คอมพิวเตอร์: ขึ้นบรรทัดเดียวเต็มๆ -->
+              <div id="header-school-full" class="hidden sm:block text-base font-extrabold text-slate-900 whitespace-nowrap truncate">โรงเรียนคำม่วง</div>
             </div>
           </button>
         </div>
@@ -451,6 +466,9 @@
     let isSyncingNow = false;
     let lastDataFingerprint = '';
     let autoSyncTimer = null;
+    let lastUserScrollAt = 0;
+
+    window.addEventListener('scroll', () => { lastUserScrollAt = Date.now(); }, { passive: true });
 
     function openDB() {
       return new Promise((resolve, reject) => {
@@ -793,8 +811,8 @@
       if (state.currentUser) {
         const fresh = state.users.find(u => u.id === state.currentUser.id);
         if (fresh) { state.currentUser = fresh; updateUserChrome(); }
-        // อัปเดตหน้าปัจจุบันแบบรักษาตำแหน่ง Scroll เฉพาะเมื่อไม่ได้กำลังพิมพ์หรือเปิด Modal อยู่
-        if (!isUserInteractingWithForm()) {
+        // อัปเดตหน้าปัจจุบันเฉพาะเมื่อไม่ได้กำลังพิมพ์ เปิด Modal หรือเพิ่งเลื่อนหน้าจออยู่
+        if (!isUserInteractingWithForm() && (Date.now() - lastUserScrollAt > 4000)) {
           renderCurrentPagePreserveScroll();
         }
       } else {
@@ -1051,7 +1069,12 @@
       document.getElementById('login-footer-school').textContent = s.schoolName || 'โรงเรียนคำม่วง';
       document.getElementById('sidebar-app-name').textContent = s.appName || 'KM Check';
       document.getElementById('sidebar-school-name').textContent = s.schoolName || 'โรงเรียนคำม่วง';
-      document.getElementById('header-school-short').textContent = s.schoolShort || 'คำม่วง';
+      const fullSchool = s.schoolName || 'โรงเรียนคำม่วง';
+      const shortSchool = fullSchool.replace(/^โรงเรียน\s*/, '').trim() || s.schoolShort || 'คำม่วง';
+      const headerShort = document.getElementById('header-school-short');
+      if (headerShort) headerShort.textContent = shortSchool;
+      const headerFull = document.getElementById('header-school-full');
+      if (headerFull) headerFull.textContent = fullSchool;
       document.title = `${s.appName || 'KM Check'} — ${s.appSubtitle || ''}`;
       document.getElementById('header-term-label').textContent = getCurrentAY().displayName || '2/2569';
     }
@@ -1931,6 +1954,27 @@
        10. PAGE 3: BOTTLE SUBMISSIONS
     ===================================================================== */
     function renderBottlesPage(container) {
+      container.innerHTML = `
+        <div class="space-y-5">
+          <div><h1 class="text-xl font-extrabold text-slate-900">บันทึกส่งขวด</h1><p class="text-xs text-slate-500">ติดตามยอดที่ต้องเก็บ ยอดที่ส่งแล้ว และรับบันทึกการส่งขวดของนักเรียน</p></div>
+          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3">
+            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.bottleSearch)}" oninput="state.bottleSearch=this.value; renderBottlesListOnly();" placeholder="ค้นหารหัสนักเรียน ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
+            <select onchange="state.bottleStatusFilter=this.value; renderBottlesListOnly();" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
+              <option value="">ทุกสถานะ</option>
+              <option value="PENDING" ${state.bottleStatusFilter === 'PENDING' ? 'selected' : ''}>รอดำเนินการ</option>
+              <option value="PARTIAL" ${state.bottleStatusFilter === 'PARTIAL' ? 'selected' : ''}>ส่งบางส่วน</option>
+              <option value="COMPLETED" ${state.bottleStatusFilter === 'COMPLETED' ? 'selected' : ''}>ส่งครบแล้ว</option>
+            </select>
+          </div>
+          <div id="bottles-list-wrap" class="space-y-5"></div>
+        </div>
+      `;
+      renderBottlesListOnly();
+    }
+
+    function renderBottlesListOnly() {
+      const wrap = document.getElementById('bottles-list-wrap');
+      if (!wrap) return;
       const ay = getCurrentAY();
       const q = state.bottleSearch.trim().toLowerCase();
       const rows = state.students
@@ -1943,85 +1987,74 @@
 
       const recentSubs = state.bottleSubmissions.filter(s => s.academicYearId === ay.id && s.status === 'ACTIVE').sort((a, b) => (b.submittedAt || '').localeCompare(a.submittedAt || '')).slice(0, 10);
 
-      container.innerHTML = `
-        <div class="space-y-5">
-          <div><h1 class="text-xl font-extrabold text-slate-900">บันทึกส่งขวด</h1><p class="text-xs text-slate-500">ติดตามยอดที่ต้องเก็บ ยอดที่ส่งแล้ว และรับบันทึกการส่งขวดของนักเรียน</p></div>
-          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3">
-            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.bottleSearch)}" oninput="state.bottleSearch=this.value; renderPageById('bottles');" placeholder="ค้นหารหัสนักเรียน ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
-            <select onchange="state.bottleStatusFilter=this.value; renderPageById('bottles');" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
-              <option value="">ทุกสถานะ</option>
-              <option value="PENDING" ${state.bottleStatusFilter === 'PENDING' ? 'selected' : ''}>รอดำเนินการ</option>
-              <option value="PARTIAL" ${state.bottleStatusFilter === 'PARTIAL' ? 'selected' : ''}>ส่งบางส่วน</option>
-              <option value="COMPLETED" ${state.bottleStatusFilter === 'COMPLETED' ? 'selected' : ''}>ส่งครบแล้ว</option>
-            </select>
-          </div>
-          <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-            ${rows.length === 0 ? `<div class="p-10 text-center text-xs text-slate-400">ยังไม่มีรายการยอดขวดที่ต้องติดตาม</div>` : `
-              <div class="sm:hidden divide-y divide-slate-100">
-                ${rows.map(x => {
-                  const badgeCls = x.bottleStatus === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : x.bottleStatus === 'PARTIAL' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800';
-                  return `
-                    <div class="p-4 space-y-3">
-                      <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0" onclick="openStudentProfileModal('${x.st.id}')">
-                          <div class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div>
-                          <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(getRoomLabel(x.st))} • รหัส ${escapeHtml(x.st.studentCode)} • มาสาย ${x.lateCount} ครั้ง</div>
-                        </div>
-                        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${badgeCls}">${x.bottleStatusLabel}</span>
+      wrap.innerHTML = `
+        <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+          ${rows.length === 0 ? `<div class="p-10 text-center text-xs text-slate-400">ยังไม่มีรายการยอดขวดที่ต้องติดตาม</div>` : `
+            <div class="sm:hidden divide-y divide-slate-100">
+              ${rows.map(x => {
+                const badgeCls = x.bottleStatus === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : x.bottleStatus === 'PARTIAL' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800';
+                return `
+                  <div class="p-4 space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0" onclick="openStudentProfileModal('${x.st.id}')">
+                        <div class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(getRoomLabel(x.st))} • รหัส ${escapeHtml(x.st.studentCode)} • มาสาย ${x.lateCount} ครั้ง</div>
                       </div>
-                      <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-2xl p-2">
-                        <div><div class="text-[10px] text-slate-400">ต้องเก็บ</div><div class="text-sm font-extrabold text-slate-800">${x.requiredBottles}</div></div>
-                        <div><div class="text-[10px] text-slate-400">ส่งแล้ว</div><div class="text-sm font-extrabold text-emerald-700">${x.submittedBottles}</div></div>
-                        <div><div class="text-[10px] text-slate-400">คงเหลือ</div><div class="text-sm font-extrabold ${x.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${x.remainingBottles}</div></div>
-                      </div>
-                      <button onclick="openBottleSubmitModal('${x.st.id}')" class="w-full py-2.5 rounded-xl bg-brand-700 active:bg-brand-800 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5">
-                        <i data-lucide="recycle" class="w-4 h-4"></i><span>รับบันทึกการส่งขวด</span>
-                      </button>
+                      <span class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${badgeCls}">${x.bottleStatusLabel}</span>
                     </div>
-                  `;
-                }).join('')}
-              </div>
-              <div class="hidden sm:block overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                  <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
-                    <tr><th class="px-5 py-3.5">นักเรียน</th><th class="px-4 py-3.5">ห้อง</th><th class="px-4 py-3.5 text-center">มาสาย</th><th class="px-4 py-3.5 text-center">ต้องเก็บ</th><th class="px-4 py-3.5 text-center">ส่งแล้ว</th><th class="px-4 py-3.5 text-center">คงเหลือ</th><th class="px-4 py-3.5 text-center">สถานะ</th><th class="px-5 py-3.5 text-right">จัดการ</th></tr>
-                  </thead>
-                  <tbody class="divide-y divide-slate-100">
-                    ${rows.map(x => {
-                      const badgeCls = x.bottleStatus === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : x.bottleStatus === 'PARTIAL' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800';
-                      return `
-                        <tr class="hover:bg-slate-50/70">
-                          <td class="px-5 py-3.5 cursor-pointer" onclick="openStudentProfileModal('${x.st.id}')"><div class="font-bold text-slate-900">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(x.st.studentCode)}</div></td>
-                          <td class="px-4 py-3.5 text-xs font-semibold text-slate-600">${escapeHtml(getRoomLabel(x.st))}</td>
-                          <td class="px-4 py-3.5 text-center font-bold text-brand-700">${x.lateCount}</td>
-                          <td class="px-4 py-3.5 text-center font-bold text-slate-800">${x.requiredBottles}</td>
-                          <td class="px-4 py-3.5 text-center font-bold text-emerald-700">${x.submittedBottles}</td>
-                          <td class="px-4 py-3.5 text-center font-extrabold ${x.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${x.remainingBottles}</td>
-                          <td class="px-4 py-3.5 text-center"><span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${badgeCls}">${x.bottleStatusLabel}</span></td>
-                          <td class="px-5 py-3.5 text-right"><button onclick="openBottleSubmitModal('${x.st.id}')" class="px-3.5 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-xs">+ รับส่งขวด</button></td>
-                        </tr>
-                      `;
-                    }).join('')}
-                  </tbody>
-                </table>
-              </div>
-            `}
-          </div>
-          ${recentSubs.length > 0 ? `
-            <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-              <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70"><h3 class="text-sm font-bold text-slate-800">ประวัติการรับส่งขวดล่าสุด</h3></div>
-              <div class="divide-y divide-slate-100">
-                ${recentSubs.map(s => `
-                  <div class="px-5 py-3 flex items-center justify-between gap-3">
-                    <div><div class="text-sm font-bold text-slate-900">${escapeHtml(s.studentName)} <span class="text-emerald-700">+${s.quantity} ขวด</span></div><div class="text-[11px] text-slate-500">${formatThaiDateTime(s.submittedAt)} • ผู้รับ: ${escapeHtml(s.receivedByName)} ${s.notes ? `• ${escapeHtml(s.notes)}` : ''}</div></div>
-                    ${isAdmin() ? `<button onclick="voidBottleSubmission('${s.id}')" class="text-xs font-bold text-red-600 hover:underline">ยกเลิก</button>` : ''}
+                    <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 rounded-2xl p-2">
+                      <div><div class="text-[10px] text-slate-400">ต้องเก็บ</div><div class="text-sm font-extrabold text-slate-800">${x.requiredBottles}</div></div>
+                      <div><div class="text-[10px] text-slate-400">ส่งแล้ว</div><div class="text-sm font-extrabold text-emerald-700">${x.submittedBottles}</div></div>
+                      <div><div class="text-[10px] text-slate-400">คงเหลือ</div><div class="text-sm font-extrabold ${x.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${x.remainingBottles}</div></div>
+                    </div>
+                    <button onclick="openBottleSubmitModal('${x.st.id}')" class="w-full py-2.5 rounded-xl bg-brand-700 active:bg-brand-800 text-white text-xs font-bold shadow-xs flex items-center justify-center gap-1.5">
+                      <i data-lucide="recycle" class="w-4 h-4"></i><span>รับบันทึกการส่งขวด</span>
+                    </button>
                   </div>
-                `).join('')}
-              </div>
+                `;
+              }).join('')}
             </div>
-          ` : ''}
+            <div class="hidden sm:block overflow-x-auto">
+              <table class="w-full text-left text-sm">
+                <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
+                  <tr><th class="px-5 py-3.5">นักเรียน</th><th class="px-4 py-3.5">ห้อง</th><th class="px-4 py-3.5 text-center">มาสาย</th><th class="px-4 py-3.5 text-center">ต้องเก็บ</th><th class="px-4 py-3.5 text-center">ส่งแล้ว</th><th class="px-4 py-3.5 text-center">คงเหลือ</th><th class="px-4 py-3.5 text-center">สถานะ</th><th class="px-5 py-3.5 text-right">จัดการ</th></tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${rows.map(x => {
+                    const badgeCls = x.bottleStatus === 'COMPLETED' ? 'bg-emerald-100 text-emerald-800' : x.bottleStatus === 'PARTIAL' ? 'bg-blue-100 text-blue-800' : 'bg-amber-100 text-amber-800';
+                    return `
+                      <tr class="hover:bg-slate-50/70">
+                        <td class="px-5 py-3.5 cursor-pointer" onclick="openStudentProfileModal('${x.st.id}')"><div class="font-bold text-slate-900">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(x.st.studentCode)}</div></td>
+                        <td class="px-4 py-3.5 text-xs font-semibold text-slate-600">${escapeHtml(getRoomLabel(x.st))}</td>
+                        <td class="px-4 py-3.5 text-center font-bold text-brand-700">${x.lateCount}</td>
+                        <td class="px-4 py-3.5 text-center font-bold text-slate-800">${x.requiredBottles}</td>
+                        <td class="px-4 py-3.5 text-center font-bold text-emerald-700">${x.submittedBottles}</td>
+                        <td class="px-4 py-3.5 text-center font-extrabold ${x.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${x.remainingBottles}</td>
+                        <td class="px-4 py-3.5 text-center"><span class="px-2.5 py-1 rounded-full text-[11px] font-bold ${badgeCls}">${x.bottleStatusLabel}</span></td>
+                        <td class="px-5 py-3.5 text-right"><button onclick="openBottleSubmitModal('${x.st.id}')" class="px-3.5 py-2 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-xs">+ รับส่งขวด</button></td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
         </div>
+        ${recentSubs.length > 0 ? `
+          <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+            <div class="px-5 py-3.5 border-b border-slate-100 bg-slate-50/70"><h3 class="text-sm font-bold text-slate-800">ประวัติการรับส่งขวดล่าสุด</h3></div>
+            <div class="divide-y divide-slate-100">
+              ${recentSubs.map(s => `
+                <div class="px-5 py-3 flex items-center justify-between gap-3">
+                  <div><div class="text-sm font-bold text-slate-900">${escapeHtml(s.studentName)} <span class="text-emerald-700">+${s.quantity} ขวด</span></div><div class="text-[11px] text-slate-500">${formatThaiDateTime(s.submittedAt)} • ผู้รับ: ${escapeHtml(s.receivedByName)} ${s.notes ? `• ${escapeHtml(s.notes)}` : ''}</div></div>
+                  ${isAdmin() ? `<button onclick="voidBottleSubmission('${s.id}')" class="text-xs font-bold text-red-600 hover:underline">ยกเลิก</button>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
       `;
+      refreshIcons();
     }
 
     function openBottleSubmitModal(studentId) {
@@ -2232,10 +2265,44 @@
        12. PAGE 4: STUDENTS + IMPORT
     ===================================================================== */
     function renderStudentsPage(container) {
-      const ay = getCurrentAY();
-      const q = state.studentSearch.trim().toLowerCase();
       const grades = getAllGradeLevels();
       const rooms = getAllRoomLabels().filter(r => !state.studentFilterGrade || r.startsWith(state.studentFilterGrade));
+
+      container.innerHTML = `
+        <div class="space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h1 class="text-xl font-extrabold text-slate-900">จัดการนักเรียน</h1>
+              <p id="students-count-sub" class="text-xs text-slate-500">จัดเลขที่ตามเลขประจำตัวอัตโนมัติ</p>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              ${isAdmin() ? `<button onclick="navigateTo('classrooms')" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5"><i data-lucide="door-open" class="w-4 h-4"></i><span>ตั้งค่าห้อง</span></button>` : ''}
+              <button onclick="openImportStudentsModal()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>นำเข้า / วางรายชื่อ</span></button>
+              <button onclick="openStudentFormModal()" class="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition"><i data-lucide="user-plus" class="w-4 h-4"></i><span>เพิ่มนักเรียน</span></button>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+            <div class="sm:col-span-2 relative"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.studentSearch)}" oninput="state.studentSearch=this.value; state.studentPage=1; renderStudentsListOnly();" placeholder="ค้นหารหัส ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
+            <select onchange="state.studentFilterGrade=this.value; state.studentFilterRoom=''; state.studentPage=1; renderPageById('students');" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
+              <option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}" ${g === state.studentFilterGrade ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
+            </select>
+            <select onchange="state.studentFilterRoom=this.value; state.studentPage=1; renderStudentsListOnly();" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
+              <option value="">ทุกห้องเรียน</option>${rooms.map(r => `<option value="${escapeHtml(r)}" ${r === state.studentFilterRoom ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
+            </select>
+          </div>
+
+          <div id="students-list-wrap" class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden"></div>
+        </div>
+      `;
+      renderStudentsListOnly();
+    }
+
+    function renderStudentsListOnly() {
+      const wrap = document.getElementById('students-list-wrap');
+      if (!wrap) return;
+      const ay = getCurrentAY();
+      const q = state.studentSearch.trim().toLowerCase();
       const seatMap = getStudentSeatNumberMap();
 
       const filtered = state.students
@@ -2248,107 +2315,83 @@
           String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true })
         );
 
+      const subEl = document.getElementById('students-count-sub');
+      if (subEl) subEl.textContent = `ทั้งหมด ${filtered.length.toLocaleString()} คน • จัดเลขที่ตามเลขประจำตัวอัตโนมัติ`;
+
       const pageSize = 25;
       const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
       if (state.studentPage > totalPages) state.studentPage = totalPages;
       const pageItems = filtered.slice((state.studentPage - 1) * pageSize, state.studentPage * pageSize);
 
-      container.innerHTML = `
-        <div class="space-y-4">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h1 class="text-xl font-extrabold text-slate-900">จัดการนักเรียน</h1>
-              <p class="text-xs text-slate-500">ทั้งหมด ${filtered.length.toLocaleString()} คน • จัดเลขที่ตามเลขประจำตัวอัตโนมัติ</p>
-            </div>
-            <div class="flex items-center gap-2 flex-wrap">
-              ${isAdmin() ? `<button onclick="navigateTo('classrooms')" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5"><i data-lucide="door-open" class="w-4 h-4"></i><span>ตั้งค่าห้อง</span></button>` : ''}
-              <button onclick="openImportStudentsModal()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>นำเข้า / วางรายชื่อ</span></button>
-              <button onclick="openStudentFormModal()" class="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition"><i data-lucide="user-plus" class="w-4 h-4"></i><span>เพิ่มนักเรียน</span></button>
-            </div>
-          </div>
-
-          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-            <div class="sm:col-span-2 relative"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.studentSearch)}" oninput="state.studentSearch=this.value; state.studentPage=1; renderPageById('students');" placeholder="ค้นหารหัส ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
-            <select onchange="state.studentFilterGrade=this.value; state.studentFilterRoom=''; state.studentPage=1; renderPageById('students');" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
-              <option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}" ${g === state.studentFilterGrade ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
-            </select>
-            <select onchange="state.studentFilterRoom=this.value; state.studentPage=1; renderPageById('students');" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
-              <option value="">ทุกห้องเรียน</option>${rooms.map(r => `<option value="${escapeHtml(r)}" ${r === state.studentFilterRoom ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
-            </select>
-          </div>
-
-          <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-            ${pageItems.length === 0 ? `
-              <div class="p-10 text-center">
-                <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center mb-3"><i data-lucide="users" class="w-6 h-6"></i></div>
-                <p class="text-sm font-bold text-slate-700">ยังไม่มีรายชื่อนักเรียน</p>
-                <p class="text-xs text-slate-400 mt-1">กดปุ่ม "นำเข้า / วางรายชื่อ" เพื่อวางรายชื่อจาก Google Sheets หรืออัปโหลดไฟล์ Excel/CSV ได้เลย</p>
-              </div>
-            ` : `
-              <div class="sm:hidden divide-y divide-slate-100">
-                ${pageItems.map(st => {
-                  const stats = getStudentStats(st.id, ay.id);
-                  const seatNo = seatMap.get(st.id) || '-';
-                  return `
-                    <div class="p-3.5 flex items-center justify-between gap-2.5">
-                      <div class="flex items-center gap-3 min-w-0 flex-1" onclick="openStudentProfileModal('${st.id}')">
-                        <div class="w-9 h-9 rounded-xl bg-brand-50 text-brand-800 font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
-                          <span class="text-[8px] font-medium opacity-70 leading-none">เลขที่</span>
-                          <span class="leading-tight">${seatNo}</span>
-                        </div>
-                        <div class="min-w-0">
-                          <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
-                          <div class="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                            <span class="font-semibold text-slate-700">${escapeHtml(getRoomLabel(st))}</span>
-                            <span>• ${escapeHtml(st.studentCode)}</span>
-                            ${stats.lateCount > 0 ? `<span class="text-brand-700 font-bold">• สาย ${stats.lateCount}</span>` : ''}
-                            ${stats.remainingBottles > 0 ? `<span class="text-amber-700 font-bold">• ค้าง ${stats.remainingBottles}</span>` : ''}
-                          </div>
-                        </div>
-                      </div>
-                      <button onclick="openStudentFormModal('${st.id}')" class="px-3 py-2 rounded-xl bg-slate-100 active:bg-slate-200 text-slate-700 text-xs font-bold shrink-0">แก้ไข</button>
+      wrap.innerHTML = pageItems.length === 0 ? `
+        <div class="p-10 text-center">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 mx-auto flex items-center justify-center mb-3"><i data-lucide="users" class="w-6 h-6"></i></div>
+          <p class="text-sm font-bold text-slate-700">ไม่พบรายชื่อนักเรียน</p>
+          <p class="text-xs text-slate-400 mt-1">ลองเปลี่ยนคำค้นหา หรือกดปุ่ม "นำเข้า / วางรายชื่อ" เพื่อเพิ่มนักเรียน</p>
+        </div>
+      ` : `
+        <div class="sm:hidden divide-y divide-slate-100">
+          ${pageItems.map(st => {
+            const stats = getStudentStats(st.id, ay.id);
+            const seatNo = seatMap.get(st.id) || '-';
+            return `
+              <div class="p-3.5 flex items-center justify-between gap-2.5">
+                <div class="flex items-center gap-3 min-w-0 flex-1" onclick="openStudentProfileModal('${st.id}')">
+                  <div class="w-9 h-9 rounded-xl bg-brand-50 text-brand-800 font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
+                    <span class="text-[8px] font-medium opacity-70 leading-none">เลขที่</span>
+                    <span class="leading-tight">${seatNo}</span>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                      <span class="font-semibold text-slate-700">${escapeHtml(getRoomLabel(st))}</span>
+                      <span>• ${escapeHtml(st.studentCode)}</span>
+                      ${stats.lateCount > 0 ? `<span class="text-brand-700 font-bold">• สาย ${stats.lateCount}</span>` : ''}
+                      ${stats.remainingBottles > 0 ? `<span class="text-amber-700 font-bold">• ค้าง ${stats.remainingBottles}</span>` : ''}
                     </div>
-                  `;
-                }).join('')}
-              </div>
-              <div class="hidden sm:block overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                  <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
-                    <tr><th class="px-4 py-3 text-center w-16">เลขที่</th><th class="px-4 py-3">รหัสประจำตัว</th><th class="px-4 py-3">ชื่อ - นามสกุล</th><th class="px-4 py-3">ชั้น/ห้อง</th><th class="px-4 py-3 text-center">มาสาย</th><th class="px-4 py-3 text-center">ขวดค้าง</th><th class="px-5 py-3 text-right">จัดการ</th></tr>
-                  </thead>
-                  <tbody class="divide-y divide-slate-100">
-                    ${pageItems.map(st => {
-                      const stats = getStudentStats(st.id, ay.id);
-                      const seatNo = seatMap.get(st.id) || '-';
-                      return `
-                        <tr class="hover:bg-slate-50/70">
-                          <td class="px-4 py-3 text-center font-extrabold text-brand-700">${seatNo}</td>
-                          <td class="px-4 py-3 font-mono text-xs font-bold text-slate-700">${escapeHtml(st.studentCode)}</td>
-                          <td class="px-4 py-3 cursor-pointer" onclick="openStudentProfileModal('${st.id}')"><div class="font-bold text-slate-900 hover:text-brand-700">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div></td>
-                          <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(getRoomLabel(st))}</td>
-                          <td class="px-4 py-3 text-center font-bold ${stats.lateCount > 0 ? 'text-brand-700' : 'text-slate-400'}">${stats.lateCount}</td>
-                          <td class="px-4 py-3 text-center font-bold ${stats.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${stats.remainingBottles}</td>
-                          <td class="px-5 py-3 text-right whitespace-nowrap">
-                            <button onclick="openStudentProfileModal('${st.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold mr-1">ประวัติ</button>
-                            <button onclick="openStudentFormModal('${st.id}')" class="px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-bold">แก้ไข</button>
-                          </td>
-                        </tr>
-                      `;
-                    }).join('')}
-                  </tbody>
-                </table>
-              </div>
-              <div class="px-4 sm:px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-                <span>หน้า ${state.studentPage}/${totalPages} (${filtered.length.toLocaleString()} คน)</span>
-                <div class="flex items-center gap-1.5">
-                  <button onclick="state.studentPage=Math.max(1,state.studentPage-1); renderPageById('students');" ${state.studentPage <= 1 ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-slate-200 font-bold disabled:opacity-40">ก่อนหน้า</button>
-                  <button onclick="state.studentPage=Math.min(${totalPages},state.studentPage+1); renderPageById('students');" ${state.studentPage >= totalPages ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-slate-200 font-bold disabled:opacity-40">ถัดไป</button>
+                  </div>
                 </div>
+                <button onclick="openStudentFormModal('${st.id}')" class="px-3 py-2 rounded-xl bg-slate-100 active:bg-slate-200 text-slate-700 text-xs font-bold shrink-0">แก้ไข</button>
               </div>
-            `}
+            `;
+          }).join('')}
+        </div>
+        <div class="hidden sm:block overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold">
+              <tr><th class="px-4 py-3 text-center w-16">เลขที่</th><th class="px-4 py-3">รหัสประจำตัว</th><th class="px-4 py-3">ชื่อ - นามสกุล</th><th class="px-4 py-3">ชั้น/ห้อง</th><th class="px-4 py-3 text-center">มาสาย</th><th class="px-4 py-3 text-center">ขวดค้าง</th><th class="px-5 py-3 text-right">จัดการ</th></tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${pageItems.map(st => {
+                const stats = getStudentStats(st.id, ay.id);
+                const seatNo = seatMap.get(st.id) || '-';
+                return `
+                  <tr class="hover:bg-slate-50/70">
+                    <td class="px-4 py-3 text-center font-extrabold text-brand-700">${seatNo}</td>
+                    <td class="px-4 py-3 font-mono text-xs font-bold text-slate-700">${escapeHtml(st.studentCode)}</td>
+                    <td class="px-4 py-3 cursor-pointer" onclick="openStudentProfileModal('${st.id}')"><div class="font-bold text-slate-900 hover:text-brand-700">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div></td>
+                    <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(getRoomLabel(st))}</td>
+                    <td class="px-4 py-3 text-center font-bold ${stats.lateCount > 0 ? 'text-brand-700' : 'text-slate-400'}">${stats.lateCount}</td>
+                    <td class="px-4 py-3 text-center font-bold ${stats.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${stats.remainingBottles}</td>
+                    <td class="px-5 py-3 text-right whitespace-nowrap">
+                      <button onclick="openStudentProfileModal('${st.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold mr-1">ประวัติ</button>
+                      <button onclick="openStudentFormModal('${st.id}')" class="px-2.5 py-1.5 rounded-lg bg-brand-50 hover:bg-brand-100 text-brand-700 text-xs font-bold">แก้ไข</button>
+                    </td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div class="px-4 sm:px-5 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>หน้า ${state.studentPage}/${totalPages} (${filtered.length.toLocaleString()} คน)</span>
+          <div class="flex items-center gap-1.5">
+            <button onclick="state.studentPage=Math.max(1,state.studentPage-1); renderStudentsListOnly();" ${state.studentPage <= 1 ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-slate-200 font-bold disabled:opacity-40">ก่อนหน้า</button>
+            <button onclick="state.studentPage=Math.min(${totalPages},state.studentPage+1); renderStudentsListOnly();" ${state.studentPage >= totalPages ? 'disabled' : ''} class="px-3 py-2 rounded-xl border border-slate-200 font-bold disabled:opacity-40">ถัดไป</button>
           </div>
         </div>
       `;
+      refreshIcons();
     }
 
     function openStudentFormModal(studentId = null) {
@@ -2665,6 +2708,24 @@
     ===================================================================== */
     function renderHistoryPage(container) {
       const ay = getCurrentAY();
+      container.innerHTML = `
+        <div class="space-y-4">
+          <div><h1 class="text-xl font-extrabold text-slate-900">ประวัติการมาสาย</h1><p id="history-count-sub" class="text-xs text-slate-500">ภาคเรียน ${escapeHtml(ay.displayName)}</p></div>
+          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3">
+            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.historySearch)}" oninput="state.historySearch=this.value; renderHistoryListOnly();" placeholder="ค้นหาชื่อนักเรียน รหัส ห้องเรียน หรือชื่อผู้ตรวจ..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+            <input type="date" value="${state.historyDateFilter}" onchange="state.historyDateFilter=this.value; renderPageById('history');" class="px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm min-w-0" />
+            ${state.historyDateFilter ? `<button onclick="state.historyDateFilter=''; renderPageById('history');" class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">ล้างวันที่</button>` : ''}
+          </div>
+          <div id="history-list-wrap" class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden"></div>
+        </div>
+      `;
+      renderHistoryListOnly();
+    }
+
+    function renderHistoryListOnly() {
+      const wrap = document.getElementById('history-list-wrap');
+      if (!wrap) return;
+      const ay = getCurrentAY();
       const q = state.historySearch.trim().toLowerCase();
       const filtered = state.lateRecords
         .filter(r => r.academicYearId === ay.id)
@@ -2672,51 +2733,42 @@
         .filter(r => !q || (r.studentCode || '').toLowerCase().includes(q) || (r.studentName || '').toLowerCase().includes(q) || (r.classroom || '').toLowerCase().includes(q) || (r.recordedByName || '').toLowerCase().includes(q))
         .sort((a, b) => (b.recordedAt || '').localeCompare(a.recordedAt || ''));
 
-      container.innerHTML = `
-        <div class="space-y-4">
-          <div><h1 class="text-xl font-extrabold text-slate-900">ประวัติการมาสาย</h1><p class="text-xs text-slate-500">ภาคเรียน ${escapeHtml(ay.displayName)} (${filtered.length} รายการ)</p></div>
-          <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3">
-            <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.historySearch)}" oninput="state.historySearch=this.value; renderPageById('history');" placeholder="ค้นหาชื่อนักเรียน รหัส ห้องเรียน หรือชื่อผู้ตรวจ..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
-            <input type="date" value="${state.historyDateFilter}" onchange="state.historyDateFilter=this.value; renderPageById('history');" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            ${state.historyDateFilter ? `<button onclick="state.historyDateFilter=''; renderPageById('history');" class="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-600">ล้างวันที่</button>` : ''}
-          </div>
-          <div class="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-            ${filtered.length === 0 ? `<div class="p-10 text-center text-xs text-slate-400">ไม่พบประวัติการมาสาย</div>` : `
-              <div class="sm:hidden divide-y divide-slate-100">
-                ${filtered.slice(0, 100).map(r => `
-                  <div class="p-4 flex items-start justify-between gap-3 ${r.status === 'VOIDED' ? 'opacity-55' : ''}">
-                    <div class="min-w-0" onclick="openStudentProfileModal('${r.studentId}')">
-                      <div class="flex items-center gap-1.5 flex-wrap">
-                        <span class="text-sm font-bold text-slate-900">${escapeHtml(r.studentName)}</span>
-                        <span class="px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">ครั้งที่ ${r.cumulativeCountSnapshot}</span>
-                      </div>
-                      <div class="text-[11px] text-slate-500 mt-1">${escapeHtml(r.classroom)}${r.subgroup ? ` (${escapeHtml(r.subgroup)})` : ''} • ${formatThaiDate(r.lateDate)} ${escapeHtml(r.lateTime)} น.</div>
-                      <div class="text-[11px] text-slate-400 mt-0.5">ผู้ตรวจ: ${escapeHtml(r.recordedByName)} ${r.status === 'VOIDED' ? '• (ยกเลิกแล้ว)' : ''}</div>
-                    </div>
-                    ${r.status === 'ACTIVE' ? `<button onclick="voidLateRecord('${r.id}')" class="px-2.5 py-1.5 rounded-xl border border-red-200 text-red-600 text-xs font-bold shrink-0">ยกเลิก</button>` : ''}
-                  </div>
-                `).join('')}
+      const subEl = document.getElementById('history-count-sub');
+      if (subEl) subEl.textContent = `ภาคเรียน ${ay.displayName} (${filtered.length} รายการ)`;
+
+      wrap.innerHTML = filtered.length === 0 ? `<div class="p-10 text-center text-xs text-slate-400">ไม่พบประวัติการมาสาย</div>` : `
+        <div class="sm:hidden divide-y divide-slate-100">
+          ${filtered.slice(0, 100).map(r => `
+            <div class="p-4 flex items-start justify-between gap-3 ${r.status === 'VOIDED' ? 'opacity-55' : ''}">
+              <div class="min-w-0" onclick="openStudentProfileModal('${r.studentId}')">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-sm font-bold text-slate-900">${escapeHtml(r.studentName)}</span>
+                  <span class="px-2 py-0.5 rounded-md bg-brand-50 text-brand-700 text-[10px] font-bold">ครั้งที่ ${r.cumulativeCountSnapshot}</span>
+                </div>
+                <div class="text-[11px] text-slate-500 mt-1">${escapeHtml(r.classroom)}${r.subgroup ? ` (${escapeHtml(r.subgroup)})` : ''} • ${formatThaiDate(r.lateDate)} ${escapeHtml(r.lateTime)} น.</div>
+                <div class="text-[11px] text-slate-400 mt-0.5">ผู้ตรวจ: ${escapeHtml(r.recordedByName)} ${r.status === 'VOIDED' ? '• (ยกเลิกแล้ว)' : ''}</div>
               </div>
-              <div class="hidden sm:block overflow-x-auto">
-                <table class="w-full text-left text-sm">
-                  <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold"><tr><th class="px-5 py-3">วันที่ / เวลา</th><th class="px-4 py-3">นักเรียน</th><th class="px-4 py-3">ห้อง</th><th class="px-4 py-3 text-center">ครั้งที่</th><th class="px-4 py-3">ผู้ตรวจ</th><th class="px-4 py-3 text-center">สถานะ</th><th class="px-5 py-3 text-right">จัดการ</th></tr></thead>
-                  <tbody class="divide-y divide-slate-100">
-                    ${filtered.slice(0, 100).map(r => `
-                      <tr class="hover:bg-slate-50/70 ${r.status === 'VOIDED' ? 'opacity-55' : ''}">
-                        <td class="px-5 py-3 whitespace-nowrap text-xs"><div class="font-bold text-slate-800">${formatThaiDate(r.lateDate)}</div><div class="text-slate-400">${escapeHtml(r.lateTime)} น.</div></td>
-                        <td class="px-4 py-3 cursor-pointer" onclick="openStudentProfileModal('${r.studentId}')"><div class="font-bold text-slate-900">${escapeHtml(r.studentName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(r.studentCode)}</div></td>
-                        <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(r.classroom)}${r.subgroup ? ` (${escapeHtml(r.subgroup)})` : ''}</td>
-                        <td class="px-4 py-3 text-center font-bold text-brand-700">${r.cumulativeCountSnapshot}</td>
-                        <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(r.recordedByName)}</td>
-                        <td class="px-4 py-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${r.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${r.status === 'ACTIVE' ? 'ปกติ' : 'ยกเลิก'}</span></td>
-                        <td class="px-5 py-3 text-right">${r.status === 'ACTIVE' ? `<button onclick="voidLateRecord('${r.id}')" class="text-xs font-bold text-red-600 hover:underline">ยกเลิก</button>` : '-'}</td>
-                      </tr>
-                    `).join('')}
-                  </tbody>
-                </table>
-              </div>
-            `}
-          </div>
+              ${r.status === 'ACTIVE' ? `<button onclick="voidLateRecord('${r.id}')" class="px-2.5 py-1.5 rounded-xl border border-red-200 text-red-600 text-xs font-bold shrink-0">ยกเลิก</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+        <div class="hidden sm:block overflow-x-auto">
+          <table class="w-full text-left text-sm">
+            <thead class="bg-slate-50 text-[11px] uppercase text-slate-500 font-bold"><tr><th class="px-5 py-3">วันที่ / เวลา</th><th class="px-4 py-3">นักเรียน</th><th class="px-4 py-3">ห้อง</th><th class="px-4 py-3 text-center">ครั้งที่</th><th class="px-4 py-3">ผู้ตรวจ</th><th class="px-4 py-3 text-center">สถานะ</th><th class="px-5 py-3 text-right">จัดการ</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">
+              ${filtered.slice(0, 100).map(r => `
+                <tr class="hover:bg-slate-50/70 ${r.status === 'VOIDED' ? 'opacity-55' : ''}">
+                  <td class="px-5 py-3 whitespace-nowrap text-xs"><div class="font-bold text-slate-800">${formatThaiDate(r.lateDate)}</div><div class="text-slate-400">${escapeHtml(r.lateTime)} น.</div></td>
+                  <td class="px-4 py-3 cursor-pointer" onclick="openStudentProfileModal('${r.studentId}')"><div class="font-bold text-slate-900">${escapeHtml(r.studentName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(r.studentCode)}</div></td>
+                  <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(r.classroom)}${r.subgroup ? ` (${escapeHtml(r.subgroup)})` : ''}</td>
+                  <td class="px-4 py-3 text-center font-bold text-brand-700">${r.cumulativeCountSnapshot}</td>
+                  <td class="px-4 py-3 text-xs text-slate-600">${escapeHtml(r.recordedByName)}</td>
+                  <td class="px-4 py-3 text-center"><span class="px-2 py-0.5 rounded-full text-[11px] font-bold ${r.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${r.status === 'ACTIVE' ? 'ปกติ' : 'ยกเลิก'}</span></td>
+                  <td class="px-5 py-3 text-right">${r.status === 'ACTIVE' ? `<button onclick="voidLateRecord('${r.id}')" class="text-xs font-bold text-red-600 hover:underline">ยกเลิก</button>` : '-'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
         </div>
       `;
     }
@@ -2734,8 +2786,8 @@
               <div><label class="block text-xs font-bold text-slate-700 mb-1">ประเภทรายงาน</label><select id="rep-type" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white"><option value="student_summary">สรุปการมาสายและยอดขวดรายบุคคล</option><option value="pending_bottles">รายชื่อนักเรียนค้างส่งขวด</option><option value="late_log">ประวัติการบันทึกมาสายทั้งหมด</option></select></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับชั้น</label><select id="rep-grade" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('')}</select></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">ห้องเรียน</label><select id="rep-room" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกห้องเรียน</option>${rooms.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}</select></div>
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">ตั้งแต่วันที่</label><input id="rep-from" type="date" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">ถึงวันที่</label><input id="rep-to" type="date" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+              <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ตั้งแต่วันที่</label><input id="rep-from" type="date" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
+              <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ถึงวันที่</label><input id="rep-to" type="date" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">แนวกระดาษ PDF</label><select id="rep-orient" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="portrait">A4 แนวตั้ง</option><option value="landscape">A4 แนวนอน</option></select></div>
             </div>
             <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
@@ -2787,11 +2839,74 @@
         const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `KMCheck_Report_${getBangkokDateParts().dateStr}.csv`; a.click(); URL.revokeObjectURL(url);
         showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว');
       } else if (format === 'pdf') {
+        if (!window.html2pdf) return showToast('ไม่สามารถโหลดตัวสร้างไฟล์ PDF ได้ กรุณารีเฟรชหน้าเว็บ', 'error');
         const orient = document.getElementById('rep-orient').value;
-        const win = window.open('', '_blank');
-        if (!win) return showToast('กรุณาอนุญาตป๊อปอัปเพื่อสร้าง PDF', 'warning');
-        win.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>${escapeHtml(title)}</title><link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet"><style>@page{size:A4 ${orient};margin:14mm;}body{font-family:'Noto Sans Thai',sans-serif;color:#0f172a;font-size:12px;}.header{display:flex;align-items:center;gap:14px;border-bottom:2px solid #b91c1c;padding-bottom:10px;margin-bottom:14px;}.header img{width:52px;height:52px;object-fit:contain;}table{width:100%;border-collapse:collapse;}thead{display:table-header-group;}th,td{border:1px solid #cbd5e1;padding:6px 8px;text-align:left;}th{background:#fef2f2;color:#7f1d1d;}.sign{margin-top:36px;display:flex;justify-content:flex-end;}.sign-box{text-align:center;width:220px;}</style></head><body><div class="header"><img src="${escapeHtml(state.settings.logoUrl || DEFAULT_LOGO_URL)}" /><div><div style="font-size:16px;font-weight:700;color:#991b1b;">${escapeHtml(state.settings.schoolName)}</div><div style="font-size:13px;font-weight:600;">${escapeHtml(title)}</div><div style="font-size:10px;color:#64748b;">ออกรายงานเมื่อ: ${formatThaiDateTime(getBangkokDateParts().iso)} • ${rows.length} รายการ</div></div></div><table><thead><tr>${headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="sign"><div class="sign-box"><div>ลงชื่อ......................................................</div><div style="margin-top:6px;">(${escapeHtml(state.currentUser?.fullName || '........................................')})</div><div style="font-size:11px;color:#64748b;">ผู้จัดทำรายงาน</div></div></div><script>window.onload=()=>setTimeout(()=>window.print(),400);<\/script></body></html>`);
-        win.document.close();
+        const fileName = `KMCheck_Report_${getBangkokDateParts().dateStr}.pdf`;
+        showToast('กำลังสร้างไฟล์ PDF กรุณารอสักครู่...', 'info');
+
+        const wrapper = document.createElement('div');
+        wrapper.style.position = 'fixed';
+        wrapper.style.left = '-9999px';
+        wrapper.style.top = '0';
+        wrapper.style.width = orient === 'landscape' ? '1060px' : '740px';
+        wrapper.style.background = '#ffffff';
+        wrapper.style.color = '#0f172a';
+        wrapper.style.fontFamily = '"Noto Sans Thai", sans-serif';
+        wrapper.style.padding = '12px';
+
+        wrapper.innerHTML = `
+          <div style="display:flex;align-items:center;gap:14px;border-bottom:2px solid #b91c1c;padding-bottom:10px;margin-bottom:14px;">
+            <img src="${escapeHtml(state.settings.logoUrl || DEFAULT_LOGO_URL)}" crossorigin="anonymous" style="width:52px;height:52px;object-fit:contain;" />
+            <div>
+              <div style="font-size:17px;font-weight:700;color:#991b1b;">${escapeHtml(state.settings.schoolName)}</div>
+              <div style="font-size:13px;font-weight:600;color:#0f172a;">${escapeHtml(title)}</div>
+              <div style="font-size:10px;color:#64748b;">ออกรายงานเมื่อ: ${formatThaiDateTime(getBangkokDateParts().iso)} • ทั้งหมด ${rows.length} รายการ</div>
+            </div>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+            <thead>
+              <tr>${headers.map(h => `<th style="border:1px solid #cbd5e1;padding:6px 7px;background:#fef2f2;color:#7f1d1d;text-align:left;font-weight:700;">${escapeHtml(h)}</th>`).join('')}</tr>
+            </thead>
+            <tbody>
+              ${rows.map(r => `<tr>${r.map(c => `<td style="border:1px solid #cbd5e1;padding:5px 7px;text-align:left;vertical-align:top;">${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}
+            </tbody>
+          </table>
+          <div style="margin-top:32px;display:flex;justify-content:flex-end;page-break-inside:avoid;">
+            <div style="text-align:center;width:230px;font-size:11px;">
+              <div>ลงชื่อ......................................................</div>
+              <div style="margin-top:6px;">(${escapeHtml(state.currentUser?.fullName || '........................................')})</div>
+              <div style="font-size:10px;color:#64748b;margin-top:2px;">ผู้จัดทำรายงาน</div>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(wrapper);
+
+        try {
+          const opt = {
+            margin: [10, 10, 12, 10],
+            filename: fileName,
+            image: { type: 'jpeg', quality: 0.96 },
+            html2canvas: { scale: 2, useCORS: true, logging: false },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: orient },
+            pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+          };
+          const pdfBlob = await html2pdf().set(opt).from(wrapper).outputPdf('blob');
+          const blobUrl = URL.createObjectURL(pdfBlob);
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = fileName;
+          a.target = '_blank';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+          showToast('สร้างไฟล์ PDF เรียบร้อยแล้ว');
+        } catch (err) {
+          console.error('PDF export error:', err);
+          showToast('สร้างไฟล์ PDF ไม่สำเร็จ: ' + err.message, 'error');
+        } finally {
+          wrapper.remove();
+        }
       }
     }
 
