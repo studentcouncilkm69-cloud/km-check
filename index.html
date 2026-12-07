@@ -2657,7 +2657,7 @@
             }
           </div>
           <div class="p-4 bg-white rounded-3xl border-2 border-brand-200 shadow-sm flex flex-col items-center">
-            <div id="bottle-qr-canvas-box" class="w-full max-w-[240px] aspect-square flex items-center justify-center"></div>
+            <div id="bottle-qr-canvas-box" class="shrink-0 flex items-center justify-center" style="width:min(240px,64vw);height:min(240px,64vw);"></div>
             <div class="mt-2.5 text-xs font-extrabold text-brand-800">สแกนเพื่อส่งขวด • ${escapeHtml(state.settings.schoolName || 'โรงเรียนคำม่วง')}</div>
             <div id="bottle-modal-qr-timer" class="mt-1 text-[11px] font-bold ${isAuto ? 'text-emerald-700' : 'text-slate-500'}">${isAuto ? `รหัสจะเปลี่ยนใหม่อัตโนมัติใน ${getQRSecondsRemaining()} วินาที` : 'ป้าย QR ถาวร (นักเรียนสแกนแล้วรอยืนยัน)'}</div>
           </div>
