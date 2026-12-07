@@ -2987,6 +2987,7 @@
             </div>
             <div class="flex items-center gap-2 flex-wrap">
               ${isAdmin() ? `<button onclick="navigateTo('classrooms')" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5"><i data-lucide="door-open" class="w-4 h-4"></i><span>ตั้งค่าห้อง</span></button>` : ''}
+              ${isAdmin() ? `<button onclick="openBulkStudentsModal()" class="px-3.5 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold flex items-center gap-1.5"><i data-lucide="layers" class="w-4 h-4"></i><span>จัดการกลุ่ม / ลบ</span></button>` : ''}
               <button onclick="openImportStudentsModal()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>นำเข้า / วางรายชื่อ</span></button>
               <button onclick="openStudentFormModal()" class="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 transition"><i data-lucide="user-plus" class="w-4 h-4"></i><span>เพิ่มนักเรียน</span></button>
             </div>
@@ -2998,7 +2999,9 @@
               <option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}" ${g === state.studentFilterGrade ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('')}
             </select>
             <select onchange="state.studentFilterRoom=this.value; state.studentPage=1; renderStudentsListOnly();" class="px-3 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
-              <option value="">ทุกห้องเรียน</option>${rooms.map(r => `<option value="${escapeHtml(r)}" ${r === state.studentFilterRoom ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
+              <option value="">ทุกห้องเรียน</option>
+              <option value="__NO_ROOM__" ${state.studentFilterRoom === '__NO_ROOM__' ? 'selected' : ''}>ยังไม่มีห้องเรียน</option>
+              ${rooms.map(r => `<option value="${escapeHtml(r)}" ${r === state.studentFilterRoom ? 'selected' : ''}>${escapeHtml(r)}</option>`).join('')}
             </select>
           </div>
 
@@ -3018,7 +3021,7 @@
       const filtered = state.students
         .filter(s => s.status !== 'INACTIVE')
         .filter(s => !state.studentFilterGrade || s.gradeLevel === state.studentFilterGrade)
-        .filter(s => !state.studentFilterRoom || getRoomLabel(s) === state.studentFilterRoom)
+        .filter(s => !state.studentFilterRoom || (state.studentFilterRoom === '__NO_ROOM__' ? getRoomLabel(s) === '-' : getRoomLabel(s) === state.studentFilterRoom))
         .filter(s => !q || (s.studentCode || '').toLowerCase().includes(q) || (`${s.firstName} ${s.lastName}`).toLowerCase().includes(q) || getRoomLabel(s).toLowerCase().includes(q))
         .sort((a, b) =>
           getRoomLabel(a).localeCompare(getRoomLabel(b), 'th', { numeric: true }) ||
@@ -3439,6 +3442,137 @@
       showToast(`นำเข้ารายชื่อนักเรียนสำเร็จ ${toSave.length} รายการ`);
     }
 
+    function openBulkStudentsModal() {
+      const activeStudents = state.students.filter(s => s.status !== 'INACTIVE');
+      const noRoomCount = activeStudents.filter(s => getRoomLabel(s) === '-').length;
+      const rooms = getAllRoomLabels();
+
+      openModal('จัดการรายชื่อนักเรียนแบบกลุ่ม', `
+        <div class="space-y-5">
+          <!-- ส่วนที่ 1: กำหนด/ย้ายห้องทีเดียวทั้งกลุ่ม -->
+          <div class="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+            <h4 class="text-sm font-extrabold text-emerald-950 flex items-center gap-1.5">
+              <i data-lucide="arrow-right-left" class="w-4 h-4 text-emerald-700"></i> ใส่ชื่อห้อง / ย้ายห้องทีเดียวทั้งกลุ่ม (ไม่ต้องลบ)
+            </h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">เลือกกลุ่มนักเรียนที่จะแก้</label>
+                <select id="bulk-assign-src" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold">
+                  <option value="__NO_ROOM__" ${noRoomCount > 0 ? 'selected' : ''}>นักเรียนที่ยังไม่มีห้อง (${noRoomCount} คน)</option>
+                  ${rooms.map(r => {
+                    const cnt = activeStudents.filter(s => getRoomLabel(s) === r).length;
+                    return `<option value="${escapeHtml(r)}">ห้อง ${escapeHtml(r)} (${cnt} คน)</option>`;
+                  }).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-xs font-bold text-slate-700 mb-1">กำหนดเป็นห้องเรียน</label>
+                <select id="bulk-assign-dest" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold">
+                  <option value="">-- เลือกห้องปลายทาง --</option>
+                  ${rooms.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div>
+              <input id="bulk-assign-custom" type="text" placeholder="หรือพิมพ์ชื่อห้องเอง เช่น ม.5/1 (เว้นว่างถ้าเลือกด้านบน)" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs" />
+            </div>
+            <div class="flex justify-end">
+              <button type="button" onclick="bulkAssignRoomToStudents()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs">บันทึกชื่อห้องให้ทั้งกลุ่ม</button>
+            </div>
+          </div>
+
+          <!-- ส่วนที่ 2: ลบรายชื่อแบบกลุ่ม / ลบทั้งหมด -->
+          <div class="p-4 rounded-2xl bg-red-50/70 border border-red-200 space-y-3">
+            <h4 class="text-sm font-extrabold text-red-950 flex items-center gap-1.5">
+              <i data-lucide="trash-2" class="w-4 h-4 text-red-700"></i> ลบรายชื่อนักเรียนแบบกลุ่ม / ล้างทั้งหมด
+            </h4>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1">เลือกรายการที่จะลบออกจากระบบและ Google Sheets</label>
+              <select id="bulk-del-target" class="w-full px-3 py-2.5 rounded-xl border border-red-200 bg-white text-xs font-bold text-red-900">
+                <option value="__NO_ROOM__">ลบเฉพาะนักเรียนที่ยังไม่มีห้อง (${noRoomCount} คน)</option>
+                ${rooms.map(r => {
+                  const cnt = activeStudents.filter(s => getRoomLabel(s) === r).length;
+                  return `<option value="${escapeHtml(r)}">ลบทั้งห้อง ${escapeHtml(r)} (${cnt} คน)</option>`;
+                }).join('')}
+                <option value="__ALL__">ล้างรายชื่อนักเรียนทั้งหมดในระบบ (${activeStudents.length} คน)</option>
+              </select>
+            </div>
+            <div class="flex justify-end">
+              <button type="button" onclick="bulkDeleteStudents()" class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-xs">ลบรายชื่อที่เลือก</button>
+            </div>
+          </div>
+        </div>
+      `, 'max-w-lg');
+    }
+
+    async function bulkAssignRoomToStudents() {
+      const src = document.getElementById('bulk-assign-src').value;
+      const destSelect = document.getElementById('bulk-assign-dest').value.trim();
+      const destCustom = document.getElementById('bulk-assign-custom').value.trim();
+      const targetLabel = destCustom || destSelect;
+      if (!targetLabel) return showToast('กรุณาเลือกหรือพิมพ์ชื่อห้องปลายทางก่อน', 'warning');
+
+      const targets = state.students.filter(s => s.status !== 'INACTIVE' && (src === '__NO_ROOM__' ? getRoomLabel(s) === '-' : getRoomLabel(s) === src));
+      if (targets.length === 0) return showToast('ไม่พบนักเรียนในกลุ่มที่เลือก', 'warning');
+
+      const subMatch = targetLabel.match(/^(.+?)\s*\((.+)\)$/);
+      const classroom = subMatch ? subMatch[1].trim() : targetLabel;
+      const subgroup = subMatch ? subMatch[2].trim() : '';
+      const gradeLevel = classroom.split('/')[0].trim();
+      const nowIso = getBangkokDateParts().iso;
+
+      targets.forEach(st => {
+        st.classroom = classroom;
+        st.subgroup = subgroup;
+        st.gradeLevel = gradeLevel;
+        st.updatedAt = nowIso;
+      });
+
+      closeModal();
+      renderCurrentPagePreserveScroll();
+      showToast(`กำลังอัปเดตห้อง ${targetLabel} ให้ ${targets.length} คน...`, 'info');
+      await dbPutMany('students', targets);
+      await addAuditLog('BULK_ASSIGN_ROOM', 'STUDENT', targetLabel, `กำหนดห้อง ${targetLabel} ให้นักเรียน ${targets.length} คน`);
+      showToast(`อัปเดตห้อง ${targetLabel} ให้ครบ ${targets.length} คนเรียบร้อยแล้ว`);
+    }
+
+    async function bulkDeleteStudents() {
+      const target = document.getElementById('bulk-del-target').value;
+      const toRemove = target === '__ALL__'
+        ? state.students
+        : state.students.filter(s => (target === '__NO_ROOM__' ? getRoomLabel(s) === '-' : getRoomLabel(s) === target));
+
+      if (toRemove.length === 0) return showToast('ไม่พบรายชื่อนักเรียนในกลุ่มที่เลือก', 'warning');
+
+      const labelText = target === '__ALL__'
+        ? `นักเรียนทั้งหมด ${toRemove.length} คนในระบบ`
+        : target === '__NO_ROOM__'
+          ? `นักเรียนที่ยังไม่มีห้องจำนวน ${toRemove.length} คน`
+          : `นักเรียนห้อง ${target} ทั้งหมด ${toRemove.length} คน`;
+
+      const ok = await showConfirm({
+        title: 'ยืนยันการลบรายชื่อนักเรียน',
+        message: `ต้องการลบ ${labelText} ออกจากระบบและ Google Sheets ใช่หรือไม่?`,
+        okText: 'ยืนยันลบทั้งหมด'
+      });
+      if (!ok) return;
+
+      const removeIds = new Set(toRemove.map(s => s.id));
+      state.students = state.students.filter(s => !removeIds.has(s.id));
+      state.studentFilterRoom = '';
+      state.studentPage = 1;
+      closeModal();
+      renderCurrentPagePreserveScroll();
+      showToast('กำลังลบข้อมูลออกจาก Google Sheets...', 'info');
+      try {
+        await dbReplaceStore('students', state.students);
+        await addAuditLog('BULK_DELETE_STUDENTS', 'STUDENT', target, `ลบรายชื่อนักเรียน: ${labelText}`);
+        showToast(`ลบรายชื่อนักเรียน ${toRemove.length} คนเรียบร้อยแล้ว`);
+      } catch (err) {
+        showToast('ลบในเครื่องแล้ว แต่ซิงก์ขึ้นชีตไม่สำเร็จ: ' + err.message, 'warning');
+      }
+    }
+
     /* =====================================================================
        13. PAGE 5: LATE HISTORY
     ===================================================================== */
@@ -3524,7 +3658,7 @@
               <div><label class="block text-xs font-bold text-slate-700 mb-1">ห้องเรียน</label><select id="rep-room" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกห้องเรียน</option>${rooms.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}</select></div>
               <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ตั้งแต่วันที่</label><input id="rep-from" type="date" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
               <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ถึงวันที่</label><input id="rep-to" type="date" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">แนวกระดาษ PDF</label><select id="rep-orient" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="portrait">A4 แนวตั้ง</option><option value="landscape">A4 แนวนอน</option></select></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">แนวกระดาษ PDF</label><select id="rep-orient" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="landscape" selected>A4 แนวนอน (แนะนำ)</option><option value="portrait">A4 แนวตั้ง</option></select></div>
             </div>
             <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
               <button onclick="exportReport('pdf')" class="px-5 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="file-text" class="w-4 h-4"></i><span>ส่งออก PDF (A4)</span></button>
@@ -3542,7 +3676,7 @@
       const from = document.getElementById('rep-from').value, to = document.getElementById('rep-to').value;
       let title = '', headers = [], rows = [];
       if (type === 'late_log') {
-        title = `รายงานประวัติการมาสาย ปีการศึกษา ${ay.displayName}`;
+        title = 'รายงานประวัติการมาสาย';
         headers = ['วันที่', 'เวลา', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ห้องเรียน', 'ครั้งที่', 'สภานักเรียน', 'หมายเหตุ'];
         rows = state.lateRecords.filter(r => r.status === 'ACTIVE' && r.academicYearId === ay.id)
           .filter(r => !grade || r.gradeLevel === grade).filter(r => !room || (r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom) === room)
@@ -3551,18 +3685,18 @@
           .map(r => [formatThaiDate(r.lateDate), r.lateTime, String(r.studentCode), r.studentName, r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom, r.cumulativeCountSnapshot, r.recordedByName, r.notes || '-']);
       } else {
         const seatMap = getStudentSeatNumberMap();
-        title = type === 'pending_bottles' ? `รายงานนักเรียนค้างส่งขวด ปีการศึกษา ${ay.displayName}` : `รายงานสรุปการมาสายและยอดขวด ปีการศึกษา ${ay.displayName}`;
+        title = type === 'pending_bottles' ? 'รายงานนักเรียนค้างส่งขวด' : 'รายงานสรุปการมาสายและยอดขวดรายบุคคล';
         headers = ['เลขที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ห้องเรียน', 'มาสาย (ครั้ง)', 'ต้องเก็บ (ขวด)', 'ส่งแล้ว (ขวด)', 'คงเหลือ (ขวด)', 'สถานะ'];
         rows = state.students.filter(s => s.status !== 'INACTIVE').filter(s => !grade || s.gradeLevel === grade).filter(s => !room || getRoomLabel(s) === room)
           .map(st => ({ st, seatNo: seatMap.get(st.id) || '-', ...getStudentStats(st.id, ay.id) })).filter(x => type === 'pending_bottles' ? x.remainingBottles > 0 : x.lateCount > 0)
           .sort((a, b) => getRoomLabel(a.st).localeCompare(getRoomLabel(b.st), 'th', { numeric: true }) || String(a.st.studentCode || '').localeCompare(String(b.st.studentCode || ''), undefined, { numeric: true }))
           .map(x => [x.seatNo, String(x.st.studentCode), `${x.st.prefix || ''}${x.st.firstName} ${x.st.lastName}`, getRoomLabel(x.st), x.lateCount, x.requiredBottles, x.submittedBottles, x.remainingBottles, x.bottleStatusLabel]);
       }
-      return { title, headers, rows };
+      return { title, headers, rows, type, grade, room, from, to, ay };
     }
 
     async function exportReport(format) {
-      const { title, headers, rows } = buildReportData();
+      const { title, headers, rows, type, grade, room, from, to, ay } = buildReportData();
       if (rows.length === 0) return showToast('ไม่มีข้อมูลสำหรับเงื่อนไขที่เลือก', 'warning');
       if (format === 'xlsx') {
         const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
@@ -3577,41 +3711,135 @@
       } else if (format === 'pdf') {
         if (!window.html2pdf) return showToast('ไม่สามารถโหลดตัวสร้างไฟล์ PDF ได้ กรุณารีเฟรชหน้าเว็บ', 'error');
         const orient = document.getElementById('rep-orient').value;
-        const fileName = `KMCheck_Report_${getBangkokDateParts().dateStr}.pdf`;
+        const todayThai = formatThaiDate(getBangkokDateParts().dateStr);
+        const safeDateTag = todayThai.replace(/\s+/g, '_');
+        const fileName = `รายงานการมาสาย_${safeDateTag}.pdf`;
         showToast('กำลังสร้างไฟล์ PDF กรุณารอสักครู่...', 'info');
+
+        const dateRangeText = (from && to)
+          ? `${formatThaiDate(from)} - ${formatThaiDate(to)}`
+          : from ? `ตั้งแต่ ${formatThaiDate(from)}`
+          : to ? `ถึง ${formatThaiDate(to)}`
+          : todayThai;
+
+        const gradeText = grade || 'ทุกระดับชั้น';
+        const roomText = room || 'ทุกห้องเรียน';
+
+        let tableHeadHTML = '';
+        let tableBodyHTML = '';
+
+        if (type === 'late_log') {
+          tableHeadHTML = `
+            <tr>
+              <th style="border:1px solid #f87171;padding:8px 6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:36px;">ที่</th>
+              <th style="border:1px solid #f87171;padding:8px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:88px;">วันที่</th>
+              <th style="border:1px solid #f87171;padding:8px 6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:54px;">เวลา</th>
+              <th style="border:1px solid #f87171;padding:8px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:72px;">รหัส</th>
+              <th style="border:1px solid #f87171;padding:8px 10px;background:#b91c1c;color:#ffffff;text-align:left;font-weight:700;">ชื่อ - นามสกุล</th>
+              <th style="border:1px solid #f87171;padding:8px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:74px;">ห้องเรียน</th>
+              <th style="border:1px solid #f87171;padding:8px 6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:54px;">ครั้งที่</th>
+              <th style="border:1px solid #f87171;padding:8px 8px;background:#b91c1c;color:#ffffff;text-align:left;font-weight:700;width:130px;">สภานักเรียน</th>
+              <th style="border:1px solid #f87171;padding:8px 8px;background:#b91c1c;color:#ffffff;text-align:left;font-weight:700;">หมายเหตุ</th>
+            </tr>
+          `;
+          tableBodyHTML = rows.map((r, idx) => {
+            const bg = idx % 2 === 1 ? '#fff5f5' : '#ffffff';
+            return `
+              <tr style="background:${bg};page-break-inside:avoid;">
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#64748b;">${idx + 1}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:center;color:#334155;">${escapeHtml(r[0])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#475569;">${escapeHtml(r[1])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:center;color:#334155;font-weight:600;">${escapeHtml(r[2])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 10px;text-align:left;color:#0f172a;font-weight:600;">${escapeHtml(r[3])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:center;color:#334155;">${escapeHtml(r[4])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#b91c1c;font-weight:700;">${escapeHtml(r[5])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:left;color:#475569;">${escapeHtml(r[6])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:left;color:#64748b;">${escapeHtml(r[7])}</td>
+              </tr>
+            `;
+          }).join('');
+        } else {
+          tableHeadHTML = `
+            <tr>
+              <th rowspan="2" style="border:1px solid #f87171;padding:7px 6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:36px;">ที่</th>
+              <th rowspan="2" style="border:1px solid #f87171;padding:7px 6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:48px;">เลขที่</th>
+              <th rowspan="2" style="border:1px solid #f87171;padding:7px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:74px;">รหัส</th>
+              <th rowspan="2" style="border:1px solid #f87171;padding:7px 10px;background:#b91c1c;color:#ffffff;text-align:left;font-weight:700;">ชื่อ - นามสกุล</th>
+              <th rowspan="2" style="border:1px solid #f87171;padding:7px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:78px;">ห้องเรียน</th>
+              <th colspan="4" style="border:1px solid #f87171;padding:6px 8px;background:#991b1b;color:#ffffff;text-align:center;font-weight:700;">รายละเอียดการมาสายและเครดิตขวด</th>
+              <th rowspan="2" style="border:1px solid #f87171;padding:7px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:96px;">สถานะ</th>
+            </tr>
+            <tr>
+              <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:70px;">มาสาย (ครั้ง)</th>
+              <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:66px;">ต้องเก็บ</th>
+              <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:66px;">ส่งแล้ว</th>
+              <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:66px;">คงเหลือ</th>
+            </tr>
+          `;
+          tableBodyHTML = rows.map((r, idx) => {
+            const bg = idx % 2 === 1 ? '#fff5f5' : '#ffffff';
+            const subQty = Number(r[6] || 0);
+            const remQty = Number(r[7] || 0);
+            const statusText = String(r[8] || '-');
+            const statusColor = statusText === 'ส่งครบแล้ว' ? '#15803d' : statusText === 'ส่งบางส่วน' ? '#1d4ed8' : '#b45309';
+            return `
+              <tr style="background:${bg};page-break-inside:avoid;">
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#64748b;">${idx + 1}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#475569;font-weight:600;">${escapeHtml(r[0])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:center;color:#334155;">${escapeHtml(r[1])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 10px;text-align:left;color:#0f172a;font-weight:600;">${escapeHtml(r[2])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:center;color:#334155;font-weight:600;">${escapeHtml(r[3])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#b91c1c;font-weight:700;">${escapeHtml(r[4])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#0f172a;font-weight:700;">${escapeHtml(r[5])}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:${subQty > 0 ? '#15803d' : '#94a3b8'};font-weight:700;">${subQty > 0 ? '+' + subQty : '0'}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:${remQty > 0 ? '#dc2626' : '#15803d'};font-weight:700;">${remQty}</td>
+                <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:center;color:${statusColor};font-weight:700;">${escapeHtml(statusText)}</td>
+              </tr>
+            `;
+          }).join('');
+        }
 
         const wrapper = document.createElement('div');
         wrapper.style.position = 'fixed';
         wrapper.style.left = '-9999px';
         wrapper.style.top = '0';
-        wrapper.style.width = orient === 'landscape' ? '1060px' : '740px';
+        wrapper.style.width = orient === 'landscape' ? '1080px' : '760px';
         wrapper.style.background = '#ffffff';
         wrapper.style.color = '#0f172a';
         wrapper.style.fontFamily = '"Noto Sans Thai", sans-serif';
-        wrapper.style.padding = '12px';
+        wrapper.style.padding = '16px 20px';
 
         wrapper.innerHTML = `
-          <div style="display:flex;align-items:center;gap:14px;border-bottom:2px solid #b91c1c;padding-bottom:10px;margin-bottom:14px;">
-            <img src="${escapeHtml(state.settings.logoUrl || DEFAULT_LOGO_URL)}" crossorigin="anonymous" style="width:52px;height:52px;object-fit:contain;" />
+          <div style="display:flex;align-items:center;gap:14px;padding-bottom:12px;border-bottom:1.5px solid #fecaca;">
+            <img src="${escapeHtml(state.settings.logoUrl || DEFAULT_LOGO_URL)}" crossorigin="anonymous" style="width:50px;height:50px;object-fit:contain;" />
             <div>
-              <div style="font-size:17px;font-weight:700;color:#991b1b;">${escapeHtml(state.settings.schoolName)}</div>
-              <div style="font-size:13px;font-weight:600;color:#0f172a;">${escapeHtml(title)}</div>
-              <div style="font-size:10px;color:#64748b;">ออกรายงานเมื่อ: ${formatThaiDateTime(getBangkokDateParts().iso)} • ทั้งหมด ${rows.length} รายการ</div>
+              <div style="font-size:19px;font-weight:800;color:#b91c1c;line-height:1.25;">${escapeHtml(title)}</div>
+              <div style="font-size:12px;font-weight:500;color:#64748b;margin-top:2px;">สภานักเรียน${escapeHtml(state.settings.schoolName || 'โรงเรียนคำม่วง')} อำเภอคำม่วง จังหวัดกาฬสินธุ์</div>
             </div>
           </div>
+
+          <div style="display:flex;flex-wrap:wrap;gap:24px;padding:11px 2px 12px 2px;font-size:11.5px;color:#1e293b;font-weight:700;">
+            <span>วันที่: <span style="font-weight:600;color:#334155;">${escapeHtml(dateRangeText)}</span></span>
+            <span>ระดับชั้น: <span style="font-weight:600;color:#334155;">${escapeHtml(gradeText)}</span></span>
+            <span>ห้องเรียน: <span style="font-weight:600;color:#334155;">${escapeHtml(roomText)}</span></span>
+            <span>ปีการศึกษา: <span style="font-weight:600;color:#334155;">${escapeHtml(ay.displayName)}</span></span>
+            <span style="margin-left:auto;color:#64748b;font-weight:500;">ทั้งหมด ${rows.length} รายการ</span>
+          </div>
+
           <table style="width:100%;border-collapse:collapse;font-size:11px;">
-            <thead>
-              <tr>${headers.map(h => `<th style="border:1px solid #cbd5e1;padding:6px 7px;background:#fef2f2;color:#7f1d1d;text-align:left;font-weight:700;">${escapeHtml(h)}</th>`).join('')}</tr>
+            <thead style="display:table-header-group;">
+              ${tableHeadHTML}
             </thead>
             <tbody>
-              ${rows.map(r => `<tr>${r.map(c => `<td style="border:1px solid #cbd5e1;padding:5px 7px;text-align:left;vertical-align:top;">${escapeHtml(c)}</td>`).join('')}</tr>`).join('')}
+              ${tableBodyHTML}
             </tbody>
           </table>
-          <div style="margin-top:32px;display:flex;justify-content:flex-end;page-break-inside:avoid;">
-            <div style="text-align:center;width:230px;font-size:11px;">
+
+          <div style="margin-top:28px;display:flex;justify-content:flex-end;page-break-inside:avoid;">
+            <div style="text-align:center;width:240px;font-size:11px;color:#334155;">
               <div>ลงชื่อ......................................................</div>
-              <div style="margin-top:6px;">(${escapeHtml(state.currentUser?.fullName || '........................................')})</div>
-              <div style="font-size:10px;color:#64748b;margin-top:2px;">ผู้จัดทำรายงาน</div>
+              <div style="margin-top:6px;font-weight:600;">(${escapeHtml(state.currentUser?.fullName || '........................................')})</div>
+              <div style="font-size:10px;color:#64748b;margin-top:2px;">สภานักเรียน${escapeHtml(state.settings.schoolName || 'โรงเรียนคำม่วง')}</div>
             </div>
           </div>
         `;
@@ -3624,7 +3852,7 @@
             image: { type: 'jpeg', quality: 0.96 },
             html2canvas: { scale: 2, useCORS: true, logging: false },
             jsPDF: { unit: 'mm', format: 'a4', orientation: orient },
-            pagebreak: { mode: ['avoid-all', 'css', 'legacy'] }
+            pagebreak: { mode: ['css', 'legacy'] }
           };
           const pdfBlob = await html2pdf().set(opt).from(wrapper).outputPdf('blob');
           const blobUrl = URL.createObjectURL(pdfBlob);
