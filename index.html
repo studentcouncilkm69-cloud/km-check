@@ -325,6 +325,23 @@
     const DEFAULT_GAS_API_URL = 'https://script.google.com/macros/s/AKfycbyShFQOFbcWjAgE9EgfWwV8E9Hl3_0enK-10R-6CnYLiKeyaV-Z1O-rEASbO6rxFPhv/exec';
     const AUTO_SYNC_INTERVAL_MS = 15000; // ซิงก์ข้อมูลอัตโนมัติทุก 15 วินาที
 
+    if ('scrollRestoration' in history) {
+      history.scrollRestoration = 'manual';
+    }
+
+    function scrollToTopNow() {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+      requestAnimationFrame(() => {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+      });
+      setTimeout(() => {
+        window.scrollTo(0, 0);
+      }, 60);
+    }
+
     function getGasApiUrl() {
       const saved = localStorage.getItem('kmcheck_gas_url');
       if (saved !== null && saved.trim() !== '') return saved.trim();
@@ -605,47 +622,6 @@
       });
     }
 
-    async function localGetAll(storeName) {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readonly');
-        const req = tx.objectStore(storeName).getAll();
-        req.onsuccess = () => resolve(req.result || []);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    async function localPut(storeName, value) {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readwrite');
-        const req = tx.objectStore(storeName).put(value);
-        req.onsuccess = () => resolve(value);
-        req.onerror = () => reject(req.error);
-      });
-    }
-
-    async function localPutMany(storeName, items) {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readwrite');
-        const store = tx.objectStore(storeName);
-        items.forEach(item => store.put(item));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    }
-
-    async function localClear(storeName) {
-      const db = await openDB();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(storeName, 'readwrite');
-        tx.objectStore(storeName).clear();
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
-    }
-
     async function gasGet(action) {
       const base = getGasApiUrl();
       if (!base) return null;
@@ -776,8 +752,49 @@
       historyDateFilter: '',
       bottleSearch: '',
       bottleStatusFilter: '',
+      bottleQRAutoMode: localStorage.getItem('kmcheck_qr_auto_mode') !== '0',
       dashCharts: {}
     };
+
+    /* =====================================================================
+       DYNAMIC 60-SECOND QR TOKEN (ANTI-CHEAT AUTO-APPROVE)
+    ===================================================================== */
+    const QR_ROTATE_SECONDS = 60;
+    let bottleQRRefreshInterval = null;
+    let bottleQRCurrentSlot = -1;
+
+    function computeQRSlotToken(slot) {
+      const str = `KMCHECK_BOTTLE_2569_${slot}_KHAMMUANG`;
+      let h1 = 0x811c9dc5;
+      for (let i = 0; i < str.length; i++) {
+        h1 ^= str.charCodeAt(i);
+        h1 = Math.imul(h1, 0x01000193);
+      }
+      return (h1 >>> 0).toString(36).toUpperCase().padStart(7, '0');
+    }
+
+    function getCurrentQRSlot() {
+      return Math.floor(Date.now() / (QR_ROTATE_SECONDS * 1000));
+    }
+
+    function getQRSecondsRemaining() {
+      return QR_ROTATE_SECONDS - (Math.floor(Date.now() / 1000) % QR_ROTATE_SECONDS);
+    }
+
+    function verifyDynamicQRToken(token) {
+      if (!token) return false;
+      const cur = getCurrentQRSlot();
+      // อนุญาตรอบปัจจุบัน และเผื่อรอบก่อนหน้า 1 รอบสำหรับคนที่เพิ่งสแกนก่อนเปลี่ยนรหัส
+      return token === computeQRSlotToken(cur) || token === computeQRSlotToken(cur - 1);
+    }
+
+    function stopBottleQRClock() {
+      if (bottleQRRefreshInterval) {
+        clearInterval(bottleQRRefreshInterval);
+        bottleQRRefreshInterval = null;
+      }
+      bottleQRCurrentSlot = -1;
+    }
 
     async function createDefaultInitialData(pushToCloud = false) {
       const defaultHash = await hashPassword('1234');
@@ -1473,7 +1490,8 @@
       document.getElementById('app-shell').classList.remove('hidden');
       updateUserChrome();
       renderSidebarNav();
-      navigateTo(state.currentPage || 'checkin');
+      navigateTo(state.currentPage || 'checkin', false);
+      scrollToTopNow();
     }
 
     function updateUserChrome() {
@@ -1572,13 +1590,14 @@
       const item = NAV_ITEMS.find(x => x.id === pageId);
       if (item?.adminOnly && !isAdmin()) return showToast('สิทธิ์การใช้งานของคุณไม่สามารถเข้าถึงหน้านี้ได้', 'warning');
       const savedY = window.scrollY;
+      if (state.currentPage === 'bottles' && pageId !== 'bottles') stopBottleQRClock();
       state.currentPage = pageId;
       closeSidebar();
       renderSidebarNav();
       updateBottomNavActive();
       renderPageById(pageId);
       if (preserveScroll) requestAnimationFrame(() => window.scrollTo(0, savedY));
-      else window.scrollTo({ top: 0, behavior: 'auto' });
+      else scrollToTopNow();
     }
 
     function openMoreMenuModal() {
@@ -2142,12 +2161,20 @@
               <div><label class="block text-xs font-bold text-slate-700 mb-1">วันที่</label><input id="ci-date" type="date" value="${state.checkinDate}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">เวลาที่มาถึง</label><input id="ci-time" type="time" value="${nowParts.timeStr}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
             </div>
-            <div><label class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ (ไม่บังคับ)</label><input id="ci-note" type="text" placeholder="เช่น มาถึงหลัง 08.00 น." class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm" /></div>
+            <div>
+              <label class="block text-xs font-bold text-slate-700 mb-1.5">หมายเหตุ / สาเหตุที่มาสาย (ไม่บังคับ)</label>
+              <div class="flex flex-wrap gap-1.5 mb-2">
+                ${['ตื่นสาย', 'รถติด', 'ฝนตก', 'ธุระส่วนตัว', 'รถเสีย'].map(tag => `
+                  <button type="button" onclick="setQuickLateNote('${tag}')" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 border border-slate-200 text-[11px] font-bold text-slate-700 transition">${tag}</button>
+                `).join('')}
+              </div>
+              <input id="ci-note" type="text" placeholder="เช่น ตื่นสาย, รถติด, ฝนตก" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
+            </div>
           `}
 
           <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2">
-            <button type="button" onclick="closeModal(); openBottleSubmitModal('${st.id}')" class="px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
-              <i data-lucide="recycle" class="w-4 h-4"></i> รับส่งขวดเลย
+            <button type="button" onclick="handleLateAndBottleNow('${st.id}', ${alreadyToday ? 'true' : 'false'}, ${nextRemaining})" class="px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+              <i data-lucide="recycle" class="w-4 h-4"></i> ${alreadyToday ? `รับส่งขวด (${nextRemaining} ขวด)` : `มาสาย + รับขวด (${nextRemaining} ขวด)`}
             </button>
             <div class="flex items-center gap-2 justify-end">
               <button type="button" onclick="closeModal()" class="px-4 py-3 rounded-2xl border border-slate-200 text-slate-700 text-sm font-bold">ปิด</button>
@@ -2159,9 +2186,25 @@
       openModal('ยืนยันการบันทึกการมาสาย', html, 'max-w-md');
     }
 
-    async function saveSingleLateCheckin(studentId) {
+    function setQuickLateNote(text) {
+      const inp = document.getElementById('ci-note');
+      if (!inp) return;
+      inp.value = text;
+    }
+
+    async function handleLateAndBottleNow(studentId, alreadyToday, expectedQty) {
+      if (!alreadyToday) {
+        const ok = await saveSingleLateCheckin(studentId, true);
+        if (!ok) return;
+      } else {
+        closeModal();
+      }
+      openBottleSubmitModal(studentId, expectedQty);
+    }
+
+    async function saveSingleLateCheckin(studentId, keepQuiet = false) {
       const st = state.students.find(s => s.id === studentId);
-      if (!st) return;
+      if (!st) return false;
       const ay = getCurrentAY();
       const lateDate = document.getElementById('ci-date')?.value || state.checkinDate;
       const lateTime = document.getElementById('ci-time')?.value || getBangkokDateParts().timeStr;
@@ -2169,7 +2212,10 @@
 
       if (state.settings.preventDuplicateSameDay) {
         const dup = state.lateRecords.find(r => r.studentId === studentId && r.lateDate === lateDate && r.status === 'ACTIVE');
-        if (dup) return showToast('พบรายการบันทึกซ้ำในวันเดียวกัน', 'warning');
+        if (dup) {
+          showToast('พบรายการบันทึกซ้ำในวันเดียวกัน', 'warning');
+          return false;
+        }
       }
 
       const activeRule = getActiveRule();
@@ -2189,10 +2235,11 @@
       state.lateRecords.unshift(rec);
       closeModal();
       updateNotificationBadge();
-      showToast(`บันทึกมาสาย ${rec.studentName} สำเร็จ (ครั้งที่ ${newCount} • เกณฑ์ ${calcBottles} ขวด)`);
+      if (!keepQuiet) showToast(`บันทึกมาสาย ${rec.studentName} สำเร็จ (ครั้งที่ ${newCount} • เกณฑ์ ${calcBottles} ขวด)`);
       renderCurrentPagePreserveScroll();
-      await dbPut('lateRecords', rec);
-      await addAuditLog('CREATE_LATE', 'LATE_RECORD', rec.id, `บันทึกมาสาย ${rec.studentName} (ครั้งที่ ${newCount}, เกณฑ์ ${calcBottles} ขวด)`);
+      dbPut('lateRecords', rec);
+      addAuditLog('CREATE_LATE', 'LATE_RECORD', rec.id, `บันทึกมาสาย ${rec.studentName} (ครั้งที่ ${newCount}, เกณฑ์ ${calcBottles} ขวด)`);
+      return true;
     }
 
     function renderCheckinTodayTab(body, dateRecords) {
@@ -2241,26 +2288,68 @@
     }
 
     /* =====================================================================
-       10. PAGE 3: BOTTLE SUBMISSIONS + QR SELF-SUBMISSION QUEUE
+       10. PAGE 3: BOTTLE SUBMISSIONS + HERO CARD WITH LIVE QR (60s ROTATE)
     ===================================================================== */
     function renderBottlesPage(container) {
+      const ay = getCurrentAY();
+      const activeStudents = state.students.filter(s => s.status !== 'INACTIVE');
+      let totalRem = 0, totalSub = 0, pendingStudents = 0;
+      activeStudents.forEach(st => {
+        const s = getStudentStats(st.id, ay.id);
+        totalRem += s.remainingBottles;
+        totalSub += s.submittedBottles;
+        if (s.remainingBottles > 0) pendingStudents++;
+      });
+
+      const isAuto = state.bottleQRAutoMode;
       container.innerHTML = `
-        <div class="space-y-5">
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h1 class="text-xl font-extrabold text-slate-900">บันทึกส่งขวด</h1>
-              <p class="text-xs text-slate-500">ให้นักเรียนสแกน QR เพื่อส่งคิวมายืนยัน หรือค้นหาชื่อเพื่อกดรับขวดเองได้ทันที</p>
-            </div>
-            <div class="flex items-center gap-2 self-start sm:self-auto">
-              <button onclick="refreshBottleQueueNow()" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition">
-                <i data-lucide="refresh-cw" class="w-4 h-4"></i><span>อัปเดตคิว</span>
-              </button>
-              <button onclick="openBottleQRModal()" class="px-4 py-2.5 rounded-xl hero-red-gradient hover:opacity-95 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 transition">
-                <i data-lucide="qr-code" class="w-4 h-4"></i><span>QR จุดรับขวด</span>
+        <div class="space-y-4">
+          <!-- HERO RED CARD (เหมือนหน้าบันทึกการมาสาย + ไอคอนขวดน้ำ + QR มุมขวา) -->
+          <div class="hero-red-gradient rounded-[28px] p-4 sm:p-5 text-white shadow-lg shadow-brand-900/15">
+            <div class="flex items-center justify-between gap-3">
+              <div class="min-w-0 flex-1 space-y-2.5">
+                <div class="flex items-center gap-3">
+                  <div class="w-11 h-11 rounded-2xl bg-white text-brand-700 flex items-center justify-center shadow-sm shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" class="w-6 h-6">
+                      <path d="M9 2h6"/>
+                      <path d="M10 2v3l-2.5 3A2 2 0 0 0 7 9.3V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V9.3a2 2 0 0 0-.5-1.3L14 5V2"/>
+                      <path d="M7 13h10"/>
+                      <path d="M7 17h10"/>
+                    </svg>
+                  </div>
+                  <div class="min-w-0">
+                    <h1 class="text-lg sm:text-xl font-extrabold leading-tight truncate">บันทึกส่งขวด</h1>
+                    <div class="flex items-center gap-1.5 flex-wrap mt-0.5">
+                      <span class="px-2 py-0.5 rounded-full bg-white/20 text-[10px] font-bold">ส่งแล้ว ${totalSub.toLocaleString()} ขวด</span>
+                      <span class="text-xs text-red-100">ค้าง ${totalRem.toLocaleString()} ขวด (${pendingStudents} คน)</span>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- สวิตช์สลับโหมด QR -->
+                <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  <button type="button" onclick="toggleBottleQRMode(true)" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${isAuto ? 'bg-white text-brand-800 shadow-xs' : 'bg-white/15 text-white hover:bg-white/25'}">
+                    ⚡ ตัดยอดอัตโนมัติ (เปลี่ยนทุก 60 วิ)
+                  </button>
+                  <button type="button" onclick="toggleBottleQRMode(false)" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${!isAuto ? 'bg-white text-brand-800 shadow-xs' : 'bg-white/15 text-white hover:bg-white/25'}">
+                    ป้ายถาวร (รอยืนยัน)
+                  </button>
+                </div>
+              </div>
+
+              <!-- QR CODE มุมขวาบนการ์ด (แตะขยายเต็มจอได้ทันที) -->
+              <button type="button" onclick="openBottleQRModal()" class="shrink-0 bg-white rounded-2xl p-2 shadow-md hover:scale-[1.03] active:scale-95 transition flex flex-col items-center group" title="แตะเพื่อขยาย QR Code">
+                <div id="bottle-hero-qr-box" class="w-20 h-20 sm:w-24 sm:h-24 flex items-center justify-center overflow-hidden rounded-lg"></div>
+                <div class="mt-1 flex items-center gap-1 text-[10px] font-extrabold text-brand-800">
+                  <i data-lucide="maximize-2" class="w-3 h-3"></i>
+                  <span id="bottle-hero-qr-timer">${isAuto ? `เปลี่ยนใน ${getQRSecondsRemaining()} วิ` : 'ขยาย QR'}</span>
+                </div>
               </button>
             </div>
           </div>
+
           <div id="bottle-qr-queue-wrap"></div>
+
           <div class="bg-white rounded-3xl p-4 border border-slate-200/80 shadow-xs flex flex-col sm:flex-row gap-3">
             <div class="relative flex-1"><i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i><input type="text" value="${escapeHtml(state.bottleSearch)}" oninput="state.bottleSearch=this.value; renderBottlesListOnly();" placeholder="ค้นหารหัสนักเรียน ชื่อ-สกุล หรือห้องเรียน..." class="w-full pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-brand-600" /></div>
             <select onchange="state.bottleStatusFilter=this.value; renderBottlesListOnly();" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 bg-slate-50">
@@ -2274,6 +2363,66 @@
         </div>
       `;
       renderBottlesListOnly();
+      startBottleQRClock();
+    }
+
+    function toggleBottleQRMode(isAuto) {
+      state.bottleQRAutoMode = Boolean(isAuto);
+      localStorage.setItem('kmcheck_qr_auto_mode', isAuto ? '1' : '0');
+      renderPageById('bottles');
+    }
+
+    function getBottleQRPortalUrl(forceAuto = null) {
+      const isAuto = forceAuto === null ? state.bottleQRAutoMode : forceAuto;
+      const base = `${window.location.origin}${window.location.pathname}?mode=bottle-qr`;
+      if (!isAuto) return base;
+      const slot = getCurrentQRSlot();
+      const tk = computeQRSlotToken(slot);
+      return `${base}&auto=1&tk=${encodeURIComponent(tk)}`;
+    }
+
+    function renderQRCodeIntoBox(el, url, size) {
+      if (!el) return;
+      el.innerHTML = '';
+      if (window.QRCode) {
+        new QRCode(el, { text: url, width: size, height: size, colorDark: '#0f172a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+      } else {
+        el.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(url)}" alt="QR Code" style="width:${size}px;height:${size}px;" />`;
+      }
+    }
+
+    function updateAllVisibleBottleQRs(forceRedraw = false) {
+      const curSlot = getCurrentQRSlot();
+      const remSec = getQRSecondsRemaining();
+      const isAuto = state.bottleQRAutoMode;
+      const needRedraw = forceRedraw || (isAuto && curSlot !== bottleQRCurrentSlot);
+
+      const heroTimer = document.getElementById('bottle-hero-qr-timer');
+      if (heroTimer) heroTimer.textContent = isAuto ? `เปลี่ยนใน ${remSec} วิ` : 'ขยาย QR';
+
+      const modalTimer = document.getElementById('bottle-modal-qr-timer');
+      if (modalTimer) modalTimer.textContent = isAuto ? `รหัสจะเปลี่ยนใหม่อัตโนมัติใน ${remSec} วินาที` : 'ป้าย QR ถาวร (นักเรียนสแกนแล้วรอยืนยัน)';
+
+      if (needRedraw) {
+        bottleQRCurrentSlot = curSlot;
+        const url = getBottleQRPortalUrl();
+        const heroBox = document.getElementById('bottle-hero-qr-box');
+        if (heroBox) renderQRCodeIntoBox(heroBox, url, 88);
+        const modalBox = document.getElementById('bottle-qr-canvas-box');
+        if (modalBox) renderQRCodeIntoBox(modalBox, url, 240);
+      }
+    }
+
+    function startBottleQRClock() {
+      stopBottleQRClock();
+      updateAllVisibleBottleQRs(true);
+      bottleQRRefreshInterval = setInterval(() => {
+        if (state.currentPage !== 'bottles' && !document.getElementById('bottle-qr-canvas-box')) {
+          stopBottleQRClock();
+          return;
+        }
+        updateAllVisibleBottleQRs(false);
+      }, 1000);
     }
 
     async function refreshBottleQueueNow() {
@@ -2284,43 +2433,38 @@
       showToast('อัปเดตคิวเรียบร้อยแล้ว');
     }
 
-    function getBottleQRPortalUrl() {
-      return `${window.location.origin}${window.location.pathname}?mode=bottle-qr`;
-    }
-
     function openBottleQRModal() {
+      const isAuto = state.bottleQRAutoMode;
       const portalUrl = getBottleQRPortalUrl();
-      openModal('QR Code จุดรับส่งขวด (สำหรับนักเรียนสแกน)', `
+      openModal(isAuto ? 'QR สแกนส่งขวด (ตัดยอดอัตโนมัติ 60 วิ)' : 'QR ป้ายถาวร (รอยืนยัน)', `
         <div class="flex flex-col items-center text-center space-y-4">
-          <div class="p-3 rounded-2xl bg-brand-50/70 border border-brand-100 text-xs text-brand-900 leading-relaxed w-full">
-            ให้นักเรียนใช้กล้องมือถือสแกน QR นี้เพื่อค้นหาชื่อและส่งจำนวนขวด รายการจะเด้งขึ้นที่ <b>คิวรอยืนยัน</b> บนเครื่องสภานักเรียนทันที
+          <div class="p-3 rounded-2xl ${isAuto ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-brand-50/70 border-brand-100 text-brand-900'} border text-xs leading-relaxed w-full">
+            ${isAuto
+              ? '<b>โหมดรวดเร็ว:</b> นับขวดครบแล้วยื่นหน้าจอให้นักเรียนสแกน ระบบจะตัดยอดขวดให้อัตโนมัติทันที (รหัสเปลี่ยนทุก 60 วิ กันแอบสแกนจากที่บ้าน)'
+              : '<b>โหมดป้ายถาวร:</b> บันทึกรูปนี้ไปปริ้นท์แปะจุดรับขวดได้ เมื่อนักเรียนสแกนส่งแล้ว รายการจะเข้าคิวให้สภานักเรียนกดยืนยัน'
+            }
           </div>
           <div class="p-4 bg-white rounded-3xl border-2 border-brand-200 shadow-sm flex flex-col items-center">
-            <div id="bottle-qr-canvas-box" class="w-56 h-56 flex items-center justify-center"></div>
+            <div id="bottle-qr-canvas-box" class="w-60 h-60 flex items-center justify-center"></div>
             <div class="mt-2.5 text-xs font-extrabold text-brand-800">สแกนเพื่อส่งขวด • ${escapeHtml(state.settings.schoolName || 'โรงเรียนคำม่วง')}</div>
+            <div id="bottle-modal-qr-timer" class="mt-1 text-[11px] font-bold ${isAuto ? 'text-emerald-700' : 'text-slate-500'}">${isAuto ? `รหัสจะเปลี่ยนใหม่อัตโนมัติใน ${getQRSecondsRemaining()} วินาที` : 'ป้าย QR ถาวร (นักเรียนสแกนแล้วรอยืนยัน)'}</div>
           </div>
           <div class="w-full flex flex-col sm:flex-row gap-2">
             <button type="button" onclick="copyBottleQRLink()" class="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5">
               <i data-lucide="copy" class="w-4 h-4"></i> คัดลอกลิงก์
             </button>
             <button type="button" onclick="downloadBottleQRImage()" class="flex-1 py-2.5 px-4 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold flex items-center justify-center gap-1.5">
-              <i data-lucide="download" class="w-4 h-4"></i> บันทึกรูป QR
+              <i data-lucide="share" class="w-4 h-4"></i> บันทึก / แชร์รูป QR
             </button>
           </div>
-          <a href="${escapeHtml(portalUrl)}" target="_blank" class="text-[11px] font-bold text-slate-400 hover:text-brand-700 underline">เปิดทดสอบหน้าสแกนในแท็บใหม่</a>
+          <p class="text-[11px] text-slate-400">บน iPad/iPhone กดปุ่ม <b>บันทึก / แชร์รูป QR</b> แล้วเลือก <b>บันทึกรูปภาพ</b> เพื่อเก็บลงอัลบั้มรูป หรือแตะค้างที่รูป QR ได้เลย</p>
         </div>
       `, 'max-w-sm');
 
       setTimeout(() => {
         const box = document.getElementById('bottle-qr-canvas-box');
-        if (!box) return;
-        box.innerHTML = '';
-        if (window.QRCode) {
-          new QRCode(box, { text: portalUrl, width: 220, height: 220, colorDark: '#0f172a', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
-        } else {
-          box.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(portalUrl)}" alt="QR Code" class="w-56 h-56" />`;
-        }
-      }, 50);
+        if (box) renderQRCodeIntoBox(box, portalUrl, 240);
+      }, 40);
     }
 
     async function copyBottleQRLink() {
@@ -2329,21 +2473,70 @@
         await navigator.clipboard.writeText(url);
         showToast('คัดลอกลิงก์จุดรับส่งขวดแล้ว');
       } catch {
-        showToast('ไม่สามารถคัดลอกอัตโนมัติได้ กรุณากดเปิดทดสอบในแท็บใหม่', 'warning');
+        showToast('ไม่สามารถคัดลอกอัตโนมัติได้', 'warning');
       }
     }
 
-    function downloadBottleQRImage() {
+    async function downloadBottleQRImage() {
       const box = document.getElementById('bottle-qr-canvas-box');
-      const canvas = box?.querySelector('canvas');
-      const img = box?.querySelector('img');
-      const dataUrl = canvas ? canvas.toDataURL('image/png') : (img?.src || '');
-      if (!dataUrl) return showToast('ไม่พบรูป QR Code', 'error');
-      const a = document.createElement('a');
-      a.href = dataUrl;
-      a.download = 'KMCheck_QR_Bottle.png';
-      a.click();
-      showToast('ดาวน์โหลดรูป QR Code แล้ว');
+      const qrCanvas = box?.querySelector('canvas');
+      const qrImg = box?.querySelector('img');
+      const srcData = qrCanvas ? qrCanvas.toDataURL('image/png') : (qrImg?.src || '');
+      if (!srcData) return showToast('ไม่พบรูป QR Code', 'error');
+
+      try {
+        // สร้างการ์ดรูป QR พร้อมข้อความหัวข้อและขอบขาว สวยพร้อมปริ้นท์/บันทึกลงอัลบั้ม
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = 640;
+        outCanvas.height = 760;
+        const ctx = outCanvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(0, 0, outCanvas.width, 110);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 34px "Noto Sans Thai", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('สแกนเพื่อส่งขวด • KM Check', 320, 52);
+        ctx.font = '22px "Noto Sans Thai", sans-serif';
+        ctx.fillText(state.settings.schoolName || 'โรงเรียนคำม่วง', 320, 88);
+
+        await new Promise((res, rej) => {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => { ctx.drawImage(im, 90, 145, 460, 460); res(); };
+          im.onerror = rej;
+          im.src = srcData;
+        });
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 24px "Noto Sans Thai", sans-serif';
+        ctx.fillText('ใช้กล้องมือถือสแกนเพื่อแจ้งส่งขวด', 320, 665);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '18px "Noto Sans Thai", sans-serif';
+        ctx.fillText('สภานักเรียน' + (state.settings.schoolName || 'โรงเรียนคำม่วง'), 320, 705);
+
+        const blob = await new Promise(resolve => outCanvas.toBlob(resolve, 'image/png'));
+        const file = new File([blob], 'KMCheck_QR_Bottle.png', { type: 'image/png' });
+
+        // บน iPad / iPhone ใช้ Share Sheet เพื่อให้กด "บันทึกรูปภาพ" ลงแอปรูปภาพได้ทันที
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'QR Code จุดรับส่งขวด KM Check' });
+          return;
+        }
+
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'KMCheck_QR_Bottle.png';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 10000);
+        showToast('ดาวน์โหลดรูป QR Code แล้ว (อยู่ในโฟลเดอร์ดาวน์โหลด)');
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        showToast('บันทึกรูปไม่สำเร็จ ลองแตะค้างที่รูป QR เพื่อกดบันทึกรูปภาพ', 'warning');
+      }
     }
 
     function renderBottleQRQueueSection() {
@@ -2361,16 +2554,21 @@
 
       qWrap.innerHTML = `
         <div class="bg-emerald-50/90 border-2 border-emerald-300 rounded-3xl p-4 sm:p-5 shadow-xs space-y-3">
-          <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-2.5">
               <div class="w-9 h-9 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
                 <i data-lucide="qr-code" class="w-5 h-5"></i>
               </div>
               <div>
                 <h3 class="text-sm font-extrabold text-emerald-950">คิวรอยืนยันจากนักเรียนสแกน QR (${pending.length})</h3>
-                <p class="text-[11px] text-emerald-800/80">ตรวจนับขวดจริงตรงหน้า แล้วกด <b>ยืนยันรับขวด</b> ได้ทันที</p>
+                <p class="text-[11px] text-emerald-800/80">ตรวจนับขวดจริงตรงหน้า แล้วกดยืนยันได้ทันที</p>
               </div>
             </div>
+            ${pending.length > 1 ? `
+              <button type="button" onclick="approveAllBottleRequests()" class="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-xs">
+                ยืนยันทั้งหมด (${pending.length})
+              </button>
+            ` : ''}
           </div>
           <div class="space-y-2.5">
             ${pending.map(req => {
@@ -2399,6 +2597,34 @@
           </div>
         </div>
       `;
+    }
+
+    async function approveAllBottleRequests() {
+      const ay = getCurrentAY();
+      const pending = state.bottleRequests.filter(r => r.status === 'PENDING' && (!r.academicYearId || r.academicYearId === ay.id));
+      if (pending.length === 0) return;
+      const nowIso = getBangkokDateParts().iso;
+      const newSubs = [];
+      pending.forEach(req => {
+        req.status = 'APPROVED';
+        req.handledById = state.currentUser.id;
+        req.handledByName = state.currentUser.fullName;
+        req.handledAt = nowIso;
+        const sub = {
+          id: uid('bsub'), studentId: req.studentId, studentCode: req.studentCode, studentName: req.studentName,
+          academicYearId: req.academicYearId || ay.id, quantity: Number(req.quantity || 1),
+          notes: 'ส่งผ่านสแกน QR Code', isOverride: false,
+          receivedById: state.currentUser.id, receivedByName: state.currentUser.fullName,
+          status: 'ACTIVE', voidReason: '', voidedBy: '', submittedAt: nowIso
+        };
+        state.bottleSubmissions.unshift(sub);
+        newSubs.push(sub);
+      });
+      updateNotificationBadge();
+      showToast(`ยืนยันรับขวดครบทั้งหมด ${pending.length} รายการแล้ว`);
+      renderBottlesListOnly();
+      await dbPutMany('bottleRequests', pending);
+      await dbPutMany('bottleSubmissions', newSubs);
     }
 
     async function approveBottleRequest(reqId) {
@@ -2538,11 +2764,11 @@
       `;
       refreshIcons();
     }
-
-    function openBottleSubmitModal(studentId) {
+    function openBottleSubmitModal(studentId, suggestedQty = null) {
       const st = state.students.find(s => s.id === studentId);
       if (!st) return;
       const stats = getStudentStats(studentId);
+      const defaultQty = (suggestedQty && suggestedQty > 0) ? suggestedQty : (stats.remainingBottles > 0 ? stats.remainingBottles : 1);
       openModal('รับบันทึกการส่งขวด', `
         <div class="space-y-4">
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
@@ -2554,7 +2780,7 @@
               <div class="p-2 rounded-xl bg-white border border-slate-200/70"><div class="text-[10px] text-slate-400">คงเหลือ</div><div class="text-base font-extrabold text-amber-700">${stats.remainingBottles}</div></div>
             </div>
           </div>
-          <div><label class="block text-xs font-bold text-slate-700 mb-1.5">จำนวนขวดที่นำมาส่งครั้งนี้</label><input id="bs-qty" type="number" min="1" value="${stats.remainingBottles > 0 ? stats.remainingBottles : 1}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base font-bold text-slate-900" /></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1.5">จำนวนขวดที่นำมาส่งครั้งนี้</label><input id="bs-qty" type="number" min="1" value="${defaultQty}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base font-bold text-slate-900" /></div>
           <div><label class="block text-xs font-bold text-slate-700 mb-1.5">หมายเหตุ (ไม่บังคับ)</label><input id="bs-note" type="text" placeholder="เช่น ส่งครบตามเกณฑ์" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           ${isAdmin() ? `<label class="flex items-center gap-2 text-xs text-slate-600"><input id="bs-override" type="checkbox" class="rounded border-slate-300 text-brand-700" /><span>อนุญาตให้บันทึกเกินยอดคงเหลือ (กรณีพิเศษสำหรับผู้ดูแล)</span></label>` : ''}
           <div class="flex justify-end gap-2 pt-2">
@@ -3020,9 +3246,9 @@
           </div>
 
           <div class="p-3.5 rounded-2xl bg-brand-50/50 border border-brand-100 space-y-2">
-            <label class="block text-xs font-bold text-brand-900">วิธีที่ 2: พิมพ์หรือวางรายชื่อจาก Google Sheets / Excel (บรรทัดละ 1 คน)</label>
-            <p class="text-[11px] text-slate-500">รูปแบบที่รองรับ: <code>รหัสนักเรียน [Tab/คอมม่า] ชื่อ-สกุล [Tab/คอมม่า] ห้องเรียน</code></p>
-            <textarea id="imp-stu-paste" rows="6" placeholder="69001&#9;นายสมชาย ใจดี&#9;ม.4/1&#10;69002&#9;นางสาวสมหญิง รักเรียน&#9;ม.4/1" class="w-full p-3 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none focus:border-brand-600"></textarea>
+            <label class="block text-xs font-bold text-brand-900">วิธีที่ 2: พิมพ์หรือวางรายชื่อจาก Google Sheets / Excel / ข้อความ (บรรทัดละ 1 คน)</label>
+            <p class="text-[11px] text-slate-500">รองรับทั้งคั่นด้วย <b>ช่องว่าง (Space)</b>, Tab หรือคอมม่า เช่น <code>16031 นายณัฐภัทร บุญทานนท</code></p>
+            <textarea id="imp-stu-paste" rows="6" placeholder="16031 นายณัฐภัทร บุญทานนท&#10;16032 นางสาวณิชานันท์ เสาสุวรรณ์" class="w-full p-3 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none focus:border-brand-600"></textarea>
             <button type="button" onclick="previewPastedStudents()" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">ตรวจสอบข้อมูลที่วาง</button>
           </div>
 
@@ -3119,6 +3345,32 @@
           classroom = overrideRoom || (colMap.room !== undefined ? String(r[colMap.room] ?? '').trim() : '');
           gradeLevel = colMap.grade !== undefined ? String(r[colMap.grade] ?? '').trim() : '';
           subgroup = colMap.subgroup !== undefined ? String(r[colMap.subgroup] ?? '').trim() : '';
+        } else if (r.length === 1) {
+          // รองรับกรณีวางข้อความที่คั่นด้วยช่องว่าง (Space) เช่น "16031  นายณัฐภัทร บุญทานนท" หรือ "1 16031 นายณัฐภัทร บุญทานนท ม.5/1"
+          let line = String(r[0] || '').replace(/\s+/g, ' ').trim();
+          // ตัดเลขลำดับด้านหน้าออกถ้ามี 2 กลุ่มตัวเลขติดกัน เช่น "1. 16031 นาย..." หรือ "1 16031 นาย..."
+          const twoNums = line.match(/^\d+\.?\s+(\d{4,})\s+(.+)$/);
+          let rest = '';
+          if (twoNums) {
+            code = twoNums[1];
+            rest = twoNums[2].trim();
+          } else {
+            const oneNum = line.match(/^(\d{3,})\s+(.+)$/);
+            if (oneNum) {
+              code = oneNum[1];
+              rest = oneNum[2].trim();
+            }
+          }
+          // ตรวจว่ามีชื่อห้องต่อท้ายหรือไม่ เช่น "ม.5/1"
+          const roomTrail = rest.match(/\s+(ม\.\d+\/\d+(?:\s*\([^)]+\))?)$/);
+          if (roomTrail) {
+            classroom = overrideRoom || roomTrail[1].trim();
+            rest = rest.slice(0, roomTrail.index).trim();
+          } else {
+            classroom = overrideRoom || '';
+          }
+          const sp = splitThaiFullName(rest);
+          prefix = sp.prefix; firstName = sp.firstName; lastName = sp.lastName;
         } else {
           code = r[0] || '';
           if (r.length >= 5 && ['นาย', 'นางสาว', 'เด็กชาย', 'เด็กหญิง', 'ด.ช.', 'ด.ญ.', 'น.ส.'].includes(r[1])) {
@@ -3811,16 +4063,23 @@
     }
 
     /* =====================================================================
-       18. STUDENT QR BOTTLE SELF-SUBMISSION PORTAL (ULTRA-FAST MODE)
+       18. STUDENT QR BOTTLE SELF-SUBMISSION PORTAL (ULTRA-FAST & 60s AUTO)
     ===================================================================== */
     let qrPortalSelectedStudentId = '';
     let qrPortalQty = 1;
     let qrPortalSubmittedTicket = null;
+    let qrPortalIsAutoMode = false;
+    let qrPortalToken = '';
 
     async function initStudentQRPortal() {
+      const params = new URLSearchParams(window.location.search);
+      qrPortalIsAutoMode = params.get('auto') === '1';
+      qrPortalToken = params.get('tk') || '';
+
       document.getElementById('login-view').classList.add('hidden');
       document.getElementById('app-shell').classList.add('hidden');
       document.getElementById('student-qr-view').classList.remove('hidden');
+      scrollToTopNow();
 
       await loadLocalDataIntoState();
       applyQRPortalBranding();
@@ -3845,17 +4104,35 @@
       const body = document.getElementById('qr-portal-body');
       if (!body) return;
 
+      // ตรวจสอบอายุ QR Code 60 วินาทีในโหมดตัดยอดอัตโนมัติ
+      if (qrPortalIsAutoMode && !qrPortalSubmittedTicket && !verifyDynamicQRToken(qrPortalToken)) {
+        body.innerHTML = `
+          <div class="text-center space-y-4 py-4">
+            <div class="w-16 h-16 rounded-full bg-red-100 text-red-700 mx-auto flex items-center justify-center">
+              <i data-lucide="timer-off" class="w-9 h-9"></i>
+            </div>
+            <div>
+              <h2 class="text-lg font-extrabold text-red-800">QR Code หมดอายุแล้ว</h2>
+              <p class="text-xs text-slate-600 mt-1 leading-relaxed">รหัส QR สำหรับส่งขวดจะเปลี่ยนใหม่อัตโนมัติทุก 60 วินาที<br>กรุณาสแกน QR ใหม่จากหน้าจอของสภานักเรียนอีกครั้งครับ</p>
+            </div>
+          </div>
+        `;
+        refreshIcons();
+        return;
+      }
+
       if (qrPortalSubmittedTicket) {
         const t = qrPortalSubmittedTicket;
+        const isAutoDone = Boolean(t.autoApproved);
         body.innerHTML = `
           <div class="text-center space-y-4 py-2">
             <div class="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 mx-auto flex items-center justify-center">
               <i data-lucide="check-circle-2" class="w-9 h-9"></i>
             </div>
             <div>
-              <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold">ส่งคิวสำเร็จแล้ว</span>
-              <h2 class="text-xl font-extrabold text-slate-900 mt-2">ยื่นหน้าจอนี้ให้สภานักเรียน</h2>
-              <p class="text-xs text-slate-500 mt-1">เพื่อตรวจนับขวดจริงและกดยืนยันรับขวด</p>
+              <span class="px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-extrabold">${isAutoDone ? 'ตัดยอดขวดสำเร็จทันที' : 'ส่งคิวสำเร็จแล้ว'}</span>
+              <h2 class="text-xl font-extrabold text-slate-900 mt-2">${isAutoDone ? 'บันทึกการส่งขวดเรียบร้อย!' : 'ยื่นหน้าจอนี้ให้สภานักเรียน'}</h2>
+              <p class="text-xs text-slate-500 mt-1">${isAutoDone ? 'โชว์หน้าจอนี้ให้สภานักเรียนดูได้เลย' : 'เพื่อตรวจนับขวดจริงและกดยืนยันรับขวด'}</p>
             </div>
             <div class="p-4 rounded-3xl bg-slate-50 border-2 border-dashed border-emerald-300 space-y-1.5">
               <div class="text-base font-extrabold text-slate-900">${escapeHtml(t.studentName)}</div>
@@ -3863,7 +4140,7 @@
               <div class="pt-2">
                 <span class="inline-block px-5 py-2 rounded-2xl bg-emerald-600 text-white text-2xl font-extrabold">+${t.quantity} ขวด</span>
               </div>
-              <div class="text-[11px] text-slate-400 pt-1">เวลาส่งคำขอ ${formatThaiDateTime(t.requestedAt)}</div>
+              <div class="text-[11px] text-slate-400 pt-1">เวลาบันทึก ${formatThaiDateTime(t.requestedAt)}</div>
             </div>
             <button type="button" onclick="resetQRPortal()" class="w-full py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-bold">ทำรายการใหม่อีกครั้ง</button>
           </div>
@@ -3914,7 +4191,7 @@
                 </div>
 
                 <button id="qr-submit-btn" type="button" onclick="submitStudentQRBottleRequest('${st.id}')" class="w-full py-3.5 rounded-2xl hero-red-gradient text-white font-extrabold text-sm shadow-lg shadow-brand-700/25 flex items-center justify-center gap-2 transition active:scale-[0.99]">
-                  <i data-lucide="send" class="w-4 h-4"></i><span>ส่งคำขอส่งขวดให้สภานักเรียนยืนยัน</span>
+                  <i data-lucide="${qrPortalIsAutoMode ? 'check-circle-2' : 'send'}" class="w-4 h-4"></i><span>${qrPortalIsAutoMode ? 'ยืนยันส่งขวด (ตัดยอดทันที)' : 'ส่งคำขอส่งขวดให้สภานักเรียนยืนยัน'}</span>
                 </button>
               `}
             </div>
@@ -4002,8 +4279,52 @@
     async function submitStudentQRBottleRequest(studentId) {
       const st = state.students.find(s => s.id === studentId);
       if (!st) return;
+
+      if (qrPortalIsAutoMode && !verifyDynamicQRToken(qrPortalToken)) {
+        renderStudentQRPortal();
+        return showToast('QR Code หมดอายุแล้ว กรุณาสแกนใหม่จากหน้าจอสภานักเรียน', 'error');
+      }
+
       const btn = document.getElementById('qr-submit-btn');
-      if (btn) { btn.disabled = true; btn.textContent = 'กำลังส่งคิว...'; }
+      if (btn) { btn.disabled = true; btn.textContent = 'กำลังบันทึก...'; }
+      const nowIso = getBangkokDateParts().iso;
+
+      if (qrPortalIsAutoMode) {
+        // โหมด QR เปลี่ยนทุก 60 วินาที: ตัดยอดขวดให้อัตโนมัติทันที
+        const sub = {
+          id: uid('bsub'),
+          studentId: st.id,
+          studentCode: st.studentCode,
+          studentName: `${st.prefix || ''}${st.firstName} ${st.lastName}`,
+          academicYearId: getCurrentAY().id,
+          quantity: qrPortalQty,
+          notes: 'ส่งผ่าน QR อัตโนมัติ (60 วิ)',
+          isOverride: false,
+          receivedById: 'qr_auto',
+          receivedByName: 'สแกน QR อัตโนมัติ',
+          status: 'ACTIVE',
+          voidReason: '',
+          voidedBy: '',
+          submittedAt: nowIso
+        };
+        try {
+          state.bottleSubmissions.unshift(sub);
+          await dbPut('bottleSubmissions', sub);
+          qrPortalSubmittedTicket = {
+            studentName: sub.studentName,
+            studentCode: sub.studentCode,
+            classroom: st.classroom || '',
+            quantity: sub.quantity,
+            requestedAt: nowIso,
+            autoApproved: true
+          };
+          renderStudentQRPortal();
+        } catch (err) {
+          showToast('บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง', 'error');
+          if (btn) { btn.disabled = false; btn.textContent = 'ยืนยันส่งขวด (ตัดยอดทันที)'; }
+        }
+        return;
+      }
 
       const req = {
         id: uid('breq'),
@@ -4015,7 +4336,7 @@
         academicYearId: getCurrentAY().id,
         quantity: qrPortalQty,
         status: 'PENDING',
-        requestedAt: getBangkokDateParts().iso,
+        requestedAt: nowIso,
         handledById: '',
         handledByName: '',
         handledAt: ''
@@ -4088,6 +4409,7 @@
           }
           startAutoSyncLoop();
         }
+        scrollToTopNow();
       } catch (err) {
         console.error('Bootstrap error:', err);
         document.getElementById('login-view').classList.remove('hidden');
