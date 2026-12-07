@@ -74,6 +74,9 @@
     }
     .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 0px); }
     .page-bottom-space { padding-bottom: calc(9.5rem + env(safe-area-inset-bottom, 0px)) !important; }
+    #bottle-hero-qr-box img, #bottle-hero-qr-box canvas,
+    #bottle-qr-canvas-box img, #bottle-qr-canvas-box canvas { width: 100% !important; height: 100% !important; display: block; }
+    #bottle-hero-qr-box canvas, #bottle-qr-canvas-box canvas { display: none !important; }
     @media (min-width: 1024px) {
       .page-bottom-space { padding-bottom: 3.5rem !important; }
     }
@@ -237,9 +240,9 @@
 
     <aside id="app-sidebar" class="fixed lg:sticky top-0 left-0 z-50 h-screen w-72 bg-white border-r border-slate-200/80 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 ease-out shrink-0">
       <div class="h-16 px-4 border-b border-slate-100 flex items-center justify-between">
-        <button onclick="navigateTo('dashboard')" class="flex items-center gap-2.5 text-left min-w-0">
+        <button onclick="navigateTo('dashboard')" class="flex flex-1 items-center gap-2.5 text-left min-w-0">
           <img id="sidebar-logo-img" src="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" alt="โลโก้" class="w-9 h-9 object-contain shrink-0" onerror="this.src='https://placehold.co/36x36/b91c1c/ffffff?text=KM'" />
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1">
             <div id="sidebar-app-name" class="text-sm font-extrabold text-slate-900 leading-tight truncate">KM Smart Track</div>
             <div id="sidebar-school-name" class="text-[11px] font-medium text-brand-700 truncate">โรงเรียนคำม่วง</div>
           </div>
@@ -816,6 +819,7 @@
       bottleStatusFilter: '',
       bottleQRAutoMode: false,
       bottleQRAutoFromModal: false,
+      bottleQRAutoStartAt: 0,
       dashCharts: {}
     };
 
@@ -826,8 +830,10 @@
     let bottleQRRefreshInterval = null;
     let bottleQRCurrentSlot = -1;
 
-    function computeQRSlotToken(slot) {
-      const str = `KMCHECK_BOTTLE_2569_${slot}_KHAMMUANG`;
+    // แต่ละ QR มีอายุ 60 วินาทีนับจากตอนที่แสดง รอบแรกเริ่มนับเมื่อกดปุ่ม "เริ่มอัตโนมัติ"
+    // token ผูกกับเวลาหมดอายุ (exp) ที่ฝังอยู่ในลิงก์ ฝั่งนักเรียนตรวจ token + เวลาหมดอายุ
+    function computeQRSlotToken(exp) {
+      const str = `KMCHECK_BOTTLE_2569_${exp}_KHAMMUANG`;
       let h1 = 0x811c9dc5;
       for (let i = 0; i < str.length; i++) {
         h1 ^= str.charCodeAt(i);
@@ -836,19 +842,31 @@
       return (h1 >>> 0).toString(36).toUpperCase().padStart(7, '0');
     }
 
+    function getQRStartAt() {
+      return state.bottleQRAutoStartAt || (state.bottleQRAutoStartAt = Date.now());
+    }
+
     function getCurrentQRSlot() {
-      return Math.floor(Date.now() / (QR_ROTATE_SECONDS * 1000));
+      return Math.floor((Date.now() - getQRStartAt()) / (QR_ROTATE_SECONDS * 1000));
+    }
+
+    function getQRSlotExpiry(slot = getCurrentQRSlot()) {
+      return getQRStartAt() + (slot + 1) * QR_ROTATE_SECONDS * 1000;
     }
 
     function getQRSecondsRemaining() {
-      return QR_ROTATE_SECONDS - (Math.floor(Date.now() / 1000) % QR_ROTATE_SECONDS);
+      if (!state.bottleQRAutoMode) return QR_ROTATE_SECONDS;
+      return Math.max(1, Math.min(QR_ROTATE_SECONDS, Math.ceil((getQRSlotExpiry() - Date.now()) / 1000)));
     }
 
-    function verifyDynamicQRToken(token) {
-      if (!token) return false;
-      const cur = getCurrentQRSlot();
-      // อนุญาตรอบปัจจุบัน และเผื่อรอบก่อนหน้า 1 รอบสำหรับคนที่เพิ่งสแกนก่อนเปลี่ยนรหัส
-      return token === computeQRSlotToken(cur) || token === computeQRSlotToken(cur - 1);
+    // ตรวจ QR ฝั่งนักเรียน: เผื่อเวลา 10 วินาทีหลังหมดอายุ (โหลดหน้า/สัญญาณช้า) เท่านั้น
+    function verifyDynamicQRToken(token, exp) {
+      const expMs = Number(exp);
+      if (!token || !Number.isFinite(expMs)) return false;
+      const now = Date.now();
+      if (now > expMs + 10000) return false;
+      if (expMs - now > QR_ROTATE_SECONDS * 1000 + 5000) return false;
+      return token === computeQRSlotToken(expMs);
     }
 
     function stopBottleQRClock() {
@@ -2540,11 +2558,12 @@
       const cls = fromModal
         ? (isAuto ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white')
         : (isAuto ? 'bg-white text-brand-800 shadow-xs' : 'bg-white/15 text-white hover:bg-white/25');
-      return `<button type="button" onclick="toggleBottleQRMode(${isAuto ? 'false' : 'true'}, ${fromModal ? 'true' : 'false'})" class="${fromModal ? 'w-full py-2.5 px-4 text-xs' : 'px-3 py-1.5 text-[11px]'} rounded-xl font-bold transition inline-flex items-center justify-center gap-1.5 ${cls}">${isAuto ? stopIcon + ' หยุด' : playIcon + ' เริ่มตัดยอดอัตโนมัติ'}</button>`;
+      return `<button type="button" onclick="toggleBottleQRMode(${isAuto ? 'false' : 'true'}, ${fromModal ? 'true' : 'false'})" class="${fromModal ? 'w-full py-2.5 px-4 text-xs' : 'px-3 py-1.5 text-[11px]'} rounded-xl font-bold transition inline-flex items-center justify-center gap-1.5 ${cls}">${isAuto ? stopIcon + ' หยุด' : playIcon + ' เริ่มอัตโนมัติ'}</button>`;
     }
 
     function setBottleQRAuto(on, opts = {}) {
       const was = state.bottleQRAutoMode;
+      if (on && !was) state.bottleQRAutoStartAt = Date.now();
       state.bottleQRAutoMode = Boolean(on);
       state.bottleQRAutoFromModal = Boolean(on && opts.fromModal);
       if (bottleQRAutoStopTimer) { clearTimeout(bottleQRAutoStopTimer); bottleQRAutoStopTimer = null; }
@@ -2569,9 +2588,9 @@
       const isAuto = forceAuto === null ? state.bottleQRAutoMode : forceAuto;
       const base = `${window.location.origin}${window.location.pathname}?mode=bottle-qr`;
       if (!isAuto) return base;
-      const slot = getCurrentQRSlot();
-      const tk = computeQRSlotToken(slot);
-      return `${base}&auto=1&tk=${encodeURIComponent(tk)}`;
+      const exp = getQRSlotExpiry();
+      const tk = computeQRSlotToken(exp);
+      return `${base}&auto=1&exp=${exp}&tk=${encodeURIComponent(tk)}`;
     }
 
     function renderQRCodeIntoBox(el, url, size) {
@@ -2600,9 +2619,9 @@
         bottleQRCurrentSlot = curSlot;
         const url = getBottleQRPortalUrl();
         const heroBox = document.getElementById('bottle-hero-qr-box');
-        if (heroBox) renderQRCodeIntoBox(heroBox, url, 88);
+        if (heroBox) renderQRCodeIntoBox(heroBox, url, 176);
         const modalBox = document.getElementById('bottle-qr-canvas-box');
-        if (modalBox) renderQRCodeIntoBox(modalBox, url, 240);
+        if (modalBox) renderQRCodeIntoBox(modalBox, url, 480);
       }
     }
 
@@ -2633,12 +2652,12 @@
         <div class="flex flex-col items-center text-center space-y-4">
           <div class="p-3 rounded-2xl ${isAuto ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-brand-50/70 border-brand-100 text-brand-900'} border text-xs leading-relaxed w-full">
             ${isAuto
-              ? '<b>โหมดรวดเร็ว:</b> นับขวดครบแล้วยื่นหน้าจอให้นักเรียนสแกน ระบบจะตัดยอดขวดให้อัตโนมัติทันที (รหัสเปลี่ยนทุก 60 วิ กันแอบสแกนจากที่บ้าน)'
+              ? '<b>โหมดรวดเร็ว:</b> นับขวดครบแล้วยื่นหน้าจอให้นักเรียนสแกน ระบบจะตัดยอดขวดให้อัตโนมัติทันที (รหัสเปลี่ยนทุก 60 วิ)'
               : '<b>โหมดป้ายถาวร:</b> บันทึกรูปนี้ไปปริ้นท์แปะจุดรับขวดได้ เมื่อนักเรียนสแกนส่งแล้ว รายการจะเข้าคิวให้สภานักเรียนกดยืนยัน'
             }
           </div>
           <div class="p-4 bg-white rounded-3xl border-2 border-brand-200 shadow-sm flex flex-col items-center">
-            <div id="bottle-qr-canvas-box" class="w-60 h-60 flex items-center justify-center"></div>
+            <div id="bottle-qr-canvas-box" class="w-full max-w-[240px] aspect-square flex items-center justify-center"></div>
             <div class="mt-2.5 text-xs font-extrabold text-brand-800">สแกนเพื่อส่งขวด • ${escapeHtml(state.settings.schoolName || 'โรงเรียนคำม่วง')}</div>
             <div id="bottle-modal-qr-timer" class="mt-1 text-[11px] font-bold ${isAuto ? 'text-emerald-700' : 'text-slate-500'}">${isAuto ? `รหัสจะเปลี่ยนใหม่อัตโนมัติใน ${getQRSecondsRemaining()} วินาที` : 'ป้าย QR ถาวร (นักเรียนสแกนแล้วรอยืนยัน)'}</div>
           </div>
@@ -2658,7 +2677,7 @@
 
       setTimeout(() => {
         const box = document.getElementById('bottle-qr-canvas-box');
-        if (box) renderQRCodeIntoBox(box, portalUrl, 240);
+        if (box) renderQRCodeIntoBox(box, portalUrl, 480);
       }, 40);
     }
 
@@ -4550,11 +4569,23 @@
     let qrPortalSubmittedTicket = null;
     let qrPortalIsAutoMode = false;
     let qrPortalToken = '';
+    let qrPortalExp = '';
+    let qrPortalVerifiedAt = null;
+
+    // ตรวจ QR ครั้งแรกตอนเปิดหน้า แล้วให้เวลากรอกข้อมูลและกดส่งได้ภายใน 3 นาที
+    function isQRPortalValid() {
+      if (qrPortalVerifiedAt === null) {
+        if (!verifyDynamicQRToken(qrPortalToken, qrPortalExp)) return false;
+        qrPortalVerifiedAt = Date.now();
+      }
+      return Date.now() - qrPortalVerifiedAt <= 180000;
+    }
 
     async function initStudentQRPortal() {
       const params = new URLSearchParams(window.location.search);
       qrPortalIsAutoMode = params.get('auto') === '1';
       qrPortalToken = params.get('tk') || '';
+      qrPortalExp = params.get('exp') || '';
 
       document.getElementById('login-view').classList.add('hidden');
       document.getElementById('app-shell').classList.add('hidden');
@@ -4585,7 +4616,7 @@
       if (!body) return;
 
       // ตรวจสอบอายุ QR Code 60 วินาทีในโหมดตัดยอดอัตโนมัติ
-      if (qrPortalIsAutoMode && !qrPortalSubmittedTicket && !verifyDynamicQRToken(qrPortalToken)) {
+      if (qrPortalIsAutoMode && !qrPortalSubmittedTicket && !isQRPortalValid()) {
         body.innerHTML = `
           <div class="text-center space-y-4 py-4">
             <div class="w-16 h-16 rounded-full bg-red-100 text-red-700 mx-auto flex items-center justify-center">
@@ -4760,7 +4791,7 @@
       const st = state.students.find(s => s.id === studentId);
       if (!st) return;
 
-      if (qrPortalIsAutoMode && !verifyDynamicQRToken(qrPortalToken)) {
+      if (qrPortalIsAutoMode && !isQRPortalValid()) {
         renderStudentQRPortal();
         return showToast('QR Code หมดอายุแล้ว กรุณาสแกนใหม่จากหน้าจอสภานักเรียน', 'error');
       }
