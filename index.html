@@ -2064,7 +2064,7 @@
 
           <div class="bg-slate-200/70 p-1 rounded-2xl grid grid-cols-3 gap-1">
             <button onclick="setCheckinTab('gate')" class="py-2.5 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition ${state.checkinTab === 'gate' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
-              <i data-lucide="search" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>ค้นหาเช็ก</span>
+              <i data-lucide="search" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>ค้นหา</span>
             </button>
             <button onclick="setCheckinTab('classroom')" class="py-2.5 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition ${state.checkinTab === 'classroom' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
               <i data-lucide="door-open" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>เลือกตามห้อง</span>
@@ -2303,7 +2303,7 @@
           ` : `
             <div class="grid grid-cols-2 gap-3">
               <div><label class="block text-xs font-bold text-slate-700 mb-1">วันที่</label><input id="ci-date" type="date" value="${state.checkinDate}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">เวลาที่มาถึง</label><input id="ci-time" type="time" value="${nowParts.timeStr}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">เวลาที่บันทึก</label><input id="ci-time" type="time" value="${nowParts.timeStr}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
             </div>
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1.5">หมายเหตุ / สาเหตุที่มาสาย (ไม่บังคับ)</label>
@@ -2317,9 +2317,9 @@
           `}
 
           <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2">
-            <button type="button" onclick="handleLateAndBottleNow('${st.id}', ${alreadyToday ? 'true' : 'false'}, ${nextRemaining})" class="px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
-              <i data-lucide="recycle" class="w-4 h-4"></i> ${alreadyToday ? `รับส่งขวด (${nextRemaining} ขวด)` : `มาสาย + รับขวด (${nextRemaining} ขวด)`}
-            </button>
+            ${(alreadyToday || nextRemaining > 0) ? `<button type="button" onclick="handleLateAndBottleNow('${st.id}', ${alreadyToday ? 'true' : 'false'}, ${nextRemaining})" class="px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+              <i data-lucide="recycle" class="w-4 h-4"></i> ${alreadyToday ? `รับส่งขวด (${nextRemaining} ขวด)` : `มาสาย + ส่งขวดครบ (${nextRemaining} ขวด)`}
+            </button>` : '<span></span>'}
             <div class="flex items-center gap-2 justify-end">
               <button type="button" onclick="closeModal()" class="px-4 py-3 rounded-2xl border border-slate-200 text-slate-700 text-sm font-bold">ปิด</button>
               ${alreadyToday ? '' : `<button type="button" onclick="saveSingleLateCheckin('${st.id}')" class="flex-1 sm:flex-none px-6 py-3 rounded-2xl hero-red-gradient text-white text-sm font-extrabold shadow-md">ยืนยันบันทึกมาสาย</button>`}
@@ -2336,14 +2336,39 @@
       inp.value = text;
     }
 
+    let lateAndBottleBusy = false;
     async function handleLateAndBottleNow(studentId, alreadyToday, expectedQty) {
-      if (!alreadyToday) {
+      // รายการที่บันทึกมาสายไปแล้ว: เปิดหน้ากรอกจำนวนขวดตามเดิม
+      if (alreadyToday) {
+        closeModal();
+        openBottleSubmitModal(studentId, expectedQty);
+        return;
+      }
+      // กดครั้งเดียว: บันทึกมาสาย + รับขวดครบตามยอดคงเหลือ
+      if (lateAndBottleBusy) return;
+      lateAndBottleBusy = true;
+      try {
         const ok = await saveSingleLateCheckin(studentId, true);
         if (!ok) return;
-      } else {
-        closeModal();
+        const st = state.students.find(x => x.id === studentId);
+        const qty = getStudentStats(studentId).remainingBottles;
+        if (!st || qty <= 0) { showToast('บันทึกมาสายสำเร็จ'); return; }
+        const sub = {
+          id: uid('bsub'), studentId: st.id, studentCode: st.studentCode,
+          studentName: `${st.prefix || ''}${st.firstName} ${st.lastName}`,
+          academicYearId: getCurrentAY().id, quantity: qty, notes: 'ส่งขวดพร้อมบันทึกมาสาย', isOverride: false,
+          receivedById: state.currentUser.id, receivedByName: state.currentUser.fullName,
+          status: 'ACTIVE', voidReason: '', voidedBy: '', submittedAt: getBangkokDateParts().iso
+        };
+        state.bottleSubmissions.unshift(sub);
+        updateNotificationBadge();
+        showToast(`บันทึกมาสาย + รับขวด ${sub.studentName} (+${qty} ขวด) สำเร็จ`);
+        renderCurrentPagePreserveScroll();
+        await dbPut('bottleSubmissions', sub);
+        await addAuditLog('SUBMIT_BOTTLE', 'BOTTLE_SUBMISSION', sub.id, `รับส่งขวด ${sub.studentName} จำนวน ${qty} ขวด (พร้อมบันทึกมาสาย)`);
+      } finally {
+        lateAndBottleBusy = false;
       }
-      openBottleSubmitModal(studentId, expectedQty);
     }
 
     async function saveSingleLateCheckin(studentId, keepQuiet = false) {
