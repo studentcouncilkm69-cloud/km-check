@@ -339,8 +339,8 @@
        1. CONSTANTS, TIMEZONE (Asia/Bangkok) & UTILITIES
     ===================================================================== */
     const DEFAULT_LOGO_URL = 'https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png';
-    const DB_NAME = 'KMCheckDB_v4';
-    const DB_VERSION = 2;
+    const DB_NAME = 'KMCheckDB_v5';
+    const DB_VERSION = 1;
 
     const THAI_MONTHS_SHORT = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
     const THAI_MONTHS_FULL = ['มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'];
@@ -499,19 +499,109 @@
     window.addEventListener('scroll', () => { lastUserScrollAt = Date.now(); }, { passive: true });
 
     function openDB() {
-      return new Promise((resolve, reject) => {
+      return new Promise((resolve) => {
         if (dbInstance) return resolve(dbInstance);
-        const req = indexedDB.open(DB_NAME, DB_VERSION);
-        req.onupgradeneeded = (e) => {
-          const db = e.target.result;
-          STORES.forEach(name => {
-            if (!db.objectStoreNames.contains(name)) {
-              db.createObjectStore(name, { keyPath: name === 'settings' ? 'key' : 'id' });
-            }
-          });
+        let settled = false;
+        const done = (val) => {
+          if (!settled) { settled = true; resolve(val); }
         };
-        req.onsuccess = (e) => { dbInstance = e.target.result; resolve(dbInstance); };
-        req.onerror = (e) => reject(e.target.error);
+        const timer = setTimeout(() => {
+          console.warn('IndexedDB open timeout — fallback to memory/cloud mode');
+          done(null);
+        }, 3000);
+        try {
+          const req = indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const db = e.target.result;
+            STORES.forEach(name => {
+              if (!db.objectStoreNames.contains(name)) {
+                db.createObjectStore(name, { keyPath: name === 'settings' ? 'key' : 'id' });
+              }
+            });
+          };
+          req.onsuccess = (e) => {
+            clearTimeout(timer);
+            dbInstance = e.target.result;
+            dbInstance.onversionchange = () => {
+              try { dbInstance.close(); } catch {}
+              dbInstance = null;
+            };
+            done(dbInstance);
+          };
+          req.onblocked = () => {
+            clearTimeout(timer);
+            console.warn('IndexedDB blocked by another tab — fallback to memory/cloud mode');
+            done(null);
+          };
+          req.onerror = () => {
+            clearTimeout(timer);
+            done(null);
+          };
+        } catch (err) {
+          clearTimeout(timer);
+          done(null);
+        }
+      });
+    }
+
+    async function localGetAll(storeName) {
+      const db = await openDB();
+      if (!db || !db.objectStoreNames.contains(storeName)) return [];
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readonly');
+          const req = tx.objectStore(storeName).getAll();
+          req.onsuccess = () => resolve(req.result || []);
+          req.onerror = () => resolve([]);
+        } catch {
+          resolve([]);
+        }
+      });
+    }
+
+    async function localPut(storeName, value) {
+      const db = await openDB();
+      if (!db || !db.objectStoreNames.contains(storeName)) return value;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readwrite');
+          const req = tx.objectStore(storeName).put(value);
+          req.onsuccess = () => resolve(value);
+          req.onerror = () => resolve(value);
+        } catch {
+          resolve(value);
+        }
+      });
+    }
+
+    async function localPutMany(storeName, items) {
+      const db = await openDB();
+      if (!db || !db.objectStoreNames.contains(storeName) || !items.length) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readwrite');
+          const store = tx.objectStore(storeName);
+          items.forEach(item => store.put(item));
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+
+    async function localClear(storeName) {
+      const db = await openDB();
+      if (!db || !db.objectStoreNames.contains(storeName)) return;
+      return new Promise((resolve) => {
+        try {
+          const tx = db.transaction(storeName, 'readwrite');
+          tx.objectStore(storeName).clear();
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
       });
     }
 
