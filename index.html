@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>KM Check — ระบบบันทึกการมาสาย • สภานักเรียนโรงเรียนคำม่วง</title>
+  <title>KM Smart Track — ระบบบันทึกการมาสาย • สภานักเรียนโรงเรียนคำม่วง</title>
   <link id="app-favicon" rel="icon" type="image/png" href="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" />
   <link id="app-touch-icon" rel="apple-touch-icon" href="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" />
 
@@ -151,7 +151,7 @@
           <div class="w-20 h-20 rounded-full bg-white p-1.5 shadow-lg ring-4 ring-white/25 flex items-center justify-center">
             <img id="login-logo-img" src="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" alt="โลโก้โรงเรียนคำม่วง" class="w-full h-full object-contain rounded-full" onerror="this.src='https://placehold.co/80x80/b91c1c/ffffff?text=KM'" />
           </div>
-          <h1 id="login-app-name" class="mt-4 text-2xl font-extrabold text-white tracking-tight">KM Check</h1>
+          <h1 id="login-app-name" class="mt-4 text-2xl font-extrabold text-white tracking-tight">KM Smart Track</h1>
           <p id="login-app-subtitle" class="mt-1 text-xs sm:text-sm text-red-100 font-medium">ระบบบันทึกการมาสาย • สภานักเรียนโรงเรียนคำม่วง</p>
         </div>
       </div>
@@ -212,7 +212,7 @@
             <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold mb-1">
               <i data-lucide="recycle" class="w-3 h-3"></i> จุดรับส่งขวดอัตโนมัติ
             </div>
-            <h1 class="text-lg font-extrabold leading-tight">สแกนส่งขวด • KM Check</h1>
+            <h1 class="text-lg font-extrabold leading-tight">สแกนส่งขวด • KM Smart Track</h1>
             <p id="qr-portal-school" class="text-xs text-red-100 truncate">สภานักเรียนโรงเรียนคำม่วง</p>
           </div>
         </div>
@@ -239,7 +239,7 @@
         <button onclick="navigateTo('dashboard')" class="flex items-center gap-2.5 text-left min-w-0">
           <img id="sidebar-logo-img" src="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" alt="โลโก้" class="w-9 h-9 object-contain shrink-0" onerror="this.src='https://placehold.co/36x36/b91c1c/ffffff?text=KM'" />
           <div class="min-w-0">
-            <div id="sidebar-app-name" class="text-sm font-extrabold text-slate-900 leading-tight truncate">KM Check</div>
+            <div id="sidebar-app-name" class="text-sm font-extrabold text-slate-900 leading-tight truncate">KM Smart Track</div>
             <div id="sidebar-school-name" class="text-[11px] font-medium text-brand-700 truncate">โรงเรียนคำม่วง</div>
           </div>
         </button>
@@ -279,8 +279,8 @@
             <div class="leading-tight min-w-0">
               <!-- มือถือ: ขึ้น 2 บรรทัด -->
               <div class="sm:hidden">
-                <div class="text-[10px] font-medium text-slate-500">โรงเรียน</div>
-                <div id="header-school-short" class="text-sm font-extrabold text-slate-900 truncate">คำม่วง</div>
+                <div id="header-school-short" class="text-sm font-extrabold text-slate-900 whitespace-nowrap">โรงเรียนคำม่วง</div>
+                <span id="header-ay-label-m" role="button" onclick="event.stopPropagation(); openAcademicYearSwitcher()" class="block text-[11px] font-bold text-brand-700 whitespace-nowrap">- / -</span>
               </div>
               <!-- iPad / คอมพิวเตอร์: ขึ้นบรรทัดเดียวเต็มๆ -->
               <div id="header-school-full" class="hidden sm:block text-base font-extrabold text-slate-900 whitespace-nowrap truncate">โรงเรียนคำม่วง</div>
@@ -782,7 +782,7 @@
         key: 'main',
         schoolName: 'โรงเรียนคำม่วง',
         schoolShort: 'คำม่วง',
-        appName: 'KM Check',
+        appName: 'KM Smart Track',
         appSubtitle: 'ระบบบันทึกการมาสาย • สภานักเรียนโรงเรียนคำม่วง',
         logoUrl: DEFAULT_LOGO_URL,
         defaultCouncilPasswordHash: '',
@@ -863,7 +863,7 @@
         key: 'main',
         schoolName: 'โรงเรียนคำม่วง',
         schoolShort: 'คำม่วง',
-        appName: 'KM Check',
+        appName: 'KM Smart Track',
         appSubtitle: 'ระบบบันทึกการมาสาย • สภานักเรียนโรงเรียนคำม่วง',
         logoUrl: DEFAULT_LOGO_URL,
         defaultCouncilPasswordHash: defaultHash,
@@ -921,6 +921,7 @@
       } else {
         const sObj = dataMap.settings.find(x => x.key === 'main') || dataMap.settings[0];
         state.settings = { ...state.settings, ...sObj };
+        if (state.settings.appName === 'KM Smart Track') state.settings.appName = 'KM Smart Track';
         if (!state.settings.logoUrl) state.settings.logoUrl = DEFAULT_LOGO_URL;
         state.academicYears = (dataMap.academicYears || []).map(normalizeAY);
         state.classrooms = (dataMap.classrooms || []).filter(c => c.isActive !== false);
@@ -1268,18 +1269,18 @@
       });
       document.getElementById('app-favicon').href = logo;
       document.getElementById('app-touch-icon').href = logo;
-      document.getElementById('login-app-name').textContent = s.appName || 'KM Check';
+      document.getElementById('login-app-name').textContent = s.appName || 'KM Smart Track';
       document.getElementById('login-app-subtitle').textContent = s.appSubtitle || 'ระบบบันทึกการมาสาย • สภานักเรียนโรงเรียนคำม่วง';
       document.getElementById('login-footer-school').textContent = s.schoolName || 'โรงเรียนคำม่วง';
-      document.getElementById('sidebar-app-name').textContent = s.appName || 'KM Check';
+      document.getElementById('sidebar-app-name').textContent = s.appName || 'KM Smart Track';
       document.getElementById('sidebar-school-name').textContent = s.schoolName || 'โรงเรียนคำม่วง';
       const fullSchool = s.schoolName || 'โรงเรียนคำม่วง';
       const shortSchool = fullSchool.replace(/^โรงเรียน\s*/, '').trim() || s.schoolShort || 'คำม่วง';
       const headerShort = document.getElementById('header-school-short');
-      if (headerShort) headerShort.textContent = shortSchool;
+      if (headerShort) headerShort.textContent = fullSchool;
       const headerFull = document.getElementById('header-school-full');
       if (headerFull) headerFull.textContent = fullSchool;
-      document.title = `${s.appName || 'KM Check'} — ${s.appSubtitle || ''}`;
+      document.title = `${s.appName || 'KM Smart Track'} — ${s.appSubtitle || ''}`;
       const termEl = document.getElementById('header-term-label');
       if (termEl) termEl.textContent = getCurrentAY().displayName || '2/2569';
       updateNotificationBadge();
@@ -1576,7 +1577,10 @@
     function updateHeaderAY() {
       try {
         const el = document.getElementById('header-ay-label');
-        if (el) el.textContent = getCurrentAY().displayName;
+        const disp = getCurrentAY().displayName;
+        if (el) el.textContent = disp;
+        const elM = document.getElementById('header-ay-label-m');
+        if (elM) elM.textContent = String(disp).replace(/\s*\/\s*/, ' / ');
       } catch (e) {}
     }
 
@@ -2599,7 +2603,7 @@
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 34px "Noto Sans Thai", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('สแกนเพื่อส่งขวด • KM Check', 320, 52);
+        ctx.fillText('สแกนเพื่อส่งขวด • KM Smart Track', 320, 52);
         ctx.font = '22px "Noto Sans Thai", sans-serif';
         ctx.fillText(state.settings.schoolName || 'โรงเรียนคำม่วง', 320, 88);
 
@@ -2619,18 +2623,18 @@
         ctx.fillText('สภานักเรียน' + (state.settings.schoolName || 'โรงเรียนคำม่วง'), 320, 705);
 
         const blob = await new Promise(resolve => outCanvas.toBlob(resolve, 'image/png'));
-        const file = new File([blob], 'KMCheck_QR_Bottle.png', { type: 'image/png' });
+        const file = new File([blob], 'KMSmartTrack_QR_Bottle.png', { type: 'image/png' });
 
         // บน iPad / iPhone ใช้ Share Sheet เพื่อให้กด "บันทึกรูปภาพ" ลงแอปรูปภาพได้ทันที
         if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: 'QR Code จุดรับส่งขวด KM Check' });
+          await navigator.share({ files: [file], title: 'QR Code จุดรับส่งขวด KM Smart Track' });
           return;
         }
 
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'KMCheck_QR_Bottle.png';
+        a.download = 'KMSmartTrack_QR_Bottle.png';
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 10000);
         showToast('ดาวน์โหลดรูป QR Code แล้ว (อยู่ในโฟลเดอร์ดาวน์โหลด)');
@@ -3370,7 +3374,7 @@
       ]);
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Students');
-      XLSX.writeFile(wb, 'KMCheck_Student_Template.xlsx');
+      XLSX.writeFile(wb, 'KMSmartTrack_Student_Template.xlsx');
     }
 
     async function handleStudentFileSelect(file) {
@@ -3969,12 +3973,12 @@
       if (format === 'xlsx') {
         const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
         const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Report');
-        XLSX.writeFile(wb, `KMCheck_Report_${getBangkokDateParts().dateStr}.xlsx`);
+        XLSX.writeFile(wb, `KMSmartTrack_Report_${getBangkokDateParts().dateStr}.xlsx`);
         showToast('ส่งออกไฟล์ Excel เรียบร้อยแล้ว');
       } else if (format === 'csv') {
         const csvLines = [headers, ...rows].map(r => r.map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','));
         const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `KMCheck_Report_${getBangkokDateParts().dateStr}.csv`; a.click(); URL.revokeObjectURL(url);
+        const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = `KMSmartTrack_Report_${getBangkokDateParts().dateStr}.csv`; a.click(); URL.revokeObjectURL(url);
         showToast('ส่งออกไฟล์ CSV เรียบร้อยแล้ว');
       } else if (format === 'pdf') {
         if (!window.html2pdf) return showToast('ไม่สามารถโหลดตัวสร้างไฟล์ PDF ได้ กรุณารีเฟรชหน้าเว็บ', 'error');
@@ -4384,7 +4388,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `KMCheck_Backup_${getBangkokDateParts().dateStr}.json`;
+      a.download = `KMSmartTrack_Backup_${getBangkokDateParts().dateStr}.json`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('ดาวน์โหลดไฟล์สำรองข้อมูลเรียบร้อยแล้ว');
