@@ -1441,10 +1441,13 @@
     function renderLoginUserDropdown(query = '') {
       const dd = document.getElementById('login-user-dropdown');
       const q = query.trim().toLowerCase();
-      const activeUsers = state.users.filter(u => u.isActive !== false);
-      const filtered = q
-        ? activeUsers.filter(u => (u.fullName || '').toLowerCase().includes(q) || (u.position || '').toLowerCase().includes(q))
-        : activeUsers;
+      if (q.length < 3) {
+        dd.innerHTML = `<div class="p-4 text-center text-xs text-slate-400">พิมพ์ชื่อหรือนามสกุลอย่างน้อย 3 ตัวอักษร</div>`;
+        return;
+      }
+      const filtered = state.users
+        .filter(u => u.isActive !== false && (u.fullName || '').toLowerCase().includes(q))
+        .slice(0, 3);
 
       if (filtered.length === 0) {
         dd.innerHTML = `<div class="p-4 text-center text-xs text-slate-400">ไม่พบรายชื่อที่ค้นหา</div>`;
@@ -1452,7 +1455,7 @@
       }
       dd.innerHTML = filtered.map(u => `
         <button type="button" onclick="selectLoginUser('${u.id}')" class="w-full px-3.5 py-2.5 flex items-center gap-3 hover:bg-brand-50/70 transition text-left">
-          ${renderAvatarHTML(u, 'w-9 h-9 shrink-0 border border-slate-200')}
+          <div class="w-9 h-9 shrink-0 rounded-full bg-brand-100 text-brand-800 font-bold text-xs flex items-center justify-center">${escapeHtml((u.fullName || 'U').replace(/^(นาย|นางสาว|นาง|เด็กชาย|เด็กหญิง|ด\.ช\.|ด\.ญ\.|น\.ส\.)\s*/, '').slice(0, 2))}</div>
           <div class="min-w-0 flex-1">
             <div class="text-sm font-bold text-slate-800 truncate">${escapeHtml(u.fullName)}</div>
             <div class="text-[11px] text-slate-500 truncate">${escapeHtml(u.position || defaultPositionFor(u))}</div>
@@ -1472,10 +1475,12 @@
       else dd.classList.add('hidden');
     }
 
+    let _loginSearchTimer = null;
     function filterLoginUsers(val) {
       document.getElementById('login-selected-user-id').value = '';
-      renderLoginUserDropdown(val);
       document.getElementById('login-user-dropdown').classList.remove('hidden');
+      clearTimeout(_loginSearchTimer);
+      _loginSearchTimer = setTimeout(() => renderLoginUserDropdown(val), 120);
     }
 
     function selectLoginUser(userId) {
@@ -2061,7 +2066,12 @@
       if (state.checkinRoomFilter) handleCheckinSearch();
     }
 
+    let _checkinSearchTimer = null;
     function handleCheckinSearch() {
+      clearTimeout(_checkinSearchTimer);
+      _checkinSearchTimer = setTimeout(handleCheckinSearchNow, 150);
+    }
+    function handleCheckinSearchNow() {
       const inp = document.getElementById('checkin-quick-search');
       const resBox = document.getElementById('checkin-search-results');
       if (!resBox) return;
@@ -2090,7 +2100,7 @@
           getRoomLabel(a).localeCompare(getRoomLabel(b), 'th', { numeric: true }) ||
           String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true })
         )
-        .slice(0, 30);
+        .slice(0, state.checkinRoomFilter ? 60 : 8);
 
       if (matches.length === 0) {
         resBox.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">ไม่พบนักเรียนที่ค้นหา</div>`;
@@ -4611,14 +4621,14 @@
       const box = document.getElementById('qr-stu-results');
       if (!box) return;
       const q = (val || '').trim().toLowerCase();
-      if (q.length < 1) {
+      if (q.length < 2) {
         box.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">พิมพ์รหัสนักเรียนหรือชื่อของคุณเพื่อเช็กยอดค้างและส่งขวด</div>`;
         return;
       }
       const matches = state.students
         .filter(s => s.status !== 'INACTIVE')
         .filter(s => (s.studentCode || '').toLowerCase().includes(q) || (`${s.firstName} ${s.lastName}`).toLowerCase().includes(q) || getRoomLabel(s).toLowerCase().includes(q))
-        .slice(0, 15);
+        .slice(0, 5);
 
       if (matches.length === 0) {
         box.innerHTML = `<div class="py-6 text-center text-xs text-slate-400">ไม่พบรายชื่อนักเรียน</div>`;
