@@ -923,7 +923,16 @@
       } else {
         const sObj = dataMap.settings.find(x => x.key === 'main') || dataMap.settings[0];
         state.settings = { ...state.settings, ...sObj };
-        if (state.settings.appName === 'KM Smart Track') state.settings.appName = 'KM Smart Track';
+        // ย้ายชื่อระบบเก่าที่เคยบันทึกไว้ (ในเครื่องหรือ Google Sheets) มาเป็นชื่อใหม่ และบันทึกกลับ
+        // (เขียนชื่อเก่าแบบต่อสตริง กันถูกแก้จากการค้นหา-แทนที่ทั้งไฟล์)
+        const LEGACY_APP_NAME = 'KM ' + 'Check';
+        if (String(state.settings.appName || '').trim().toLowerCase() === LEGACY_APP_NAME.toLowerCase()) {
+          state.settings.appName = 'KM Smart Track';
+          if (!state._appNameMigrationTried) {
+            state._appNameMigrationTried = true;
+            Promise.resolve(dbPut('settings', state.settings)).catch(err => console.warn('migrate app name failed', err));
+          }
+        }
         if (!state.settings.logoUrl) state.settings.logoUrl = DEFAULT_LOGO_URL;
         state.academicYears = (dataMap.academicYears || []).map(normalizeAY);
         state.classrooms = (dataMap.classrooms || []).filter(c => c.isActive !== false);
