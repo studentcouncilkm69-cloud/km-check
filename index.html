@@ -189,8 +189,9 @@
         </div>
 
         <button id="login-submit-btn" type="submit" class="w-full py-3.5 rounded-2xl hero-red-gradient hover:opacity-95 text-white font-bold text-sm shadow-lg shadow-brand-700/25 flex items-center justify-center gap-2 transition active:scale-[0.99]">
-          <i data-lucide="log-in" class="w-4 h-4"></i>
-          <span>เข้าสู่ระบบ</span>
+          <i id="login-btn-icon" data-lucide="log-in" class="w-4 h-4"></i>
+          <svg id="login-btn-spinner" class="hidden w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-opacity="0.3" stroke-width="3"></circle><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" stroke-width="3" stroke-linecap="round"></path></svg>
+          <span id="login-btn-text">เข้าสู่ระบบ</span>
         </button>
       </form>
     </div>
@@ -280,7 +281,7 @@
               <!-- มือถือ: ขึ้น 2 บรรทัด -->
               <div class="sm:hidden">
                 <div id="header-school-short" class="text-sm font-extrabold text-slate-900 whitespace-nowrap">โรงเรียนคำม่วง</div>
-                <span id="header-ay-label-m" role="button" onclick="event.stopPropagation(); openAcademicYearSwitcher()" class="block text-[11px] font-bold text-brand-700 whitespace-nowrap">- / -</span>
+                <span id="header-ay-label-m" role="button" onclick="event.stopPropagation(); openAcademicYearSwitcher()" class="block text-[11px] font-bold text-brand-700 whitespace-nowrap">-/-</span>
               </div>
               <!-- iPad / คอมพิวเตอร์: ขึ้นบรรทัดเดียวเต็มๆ -->
               <div id="header-school-full" class="hidden sm:block text-base font-extrabold text-slate-900 whitespace-nowrap truncate">โรงเรียนคำม่วง</div>
@@ -813,7 +814,8 @@
       historyDateFilter: '',
       bottleSearch: '',
       bottleStatusFilter: '',
-      bottleQRAutoMode: localStorage.getItem('kmcheck_qr_auto_mode') !== '0',
+      bottleQRAutoMode: false,
+      bottleQRAutoFromModal: false,
       dashCharts: {}
     };
 
@@ -1255,7 +1257,10 @@
       refreshIcons();
     }
 
-    function closeModal() { document.getElementById('app-modal').classList.add('hidden'); }
+    function closeModal() {
+      document.getElementById('app-modal').classList.add('hidden');
+      if (state.bottleQRAutoMode && state.bottleQRAutoFromModal) setBottleQRAuto(false);
+    }
 
     /* =====================================================================
        6. BRANDING & AUTHENTICATION
@@ -1502,8 +1507,22 @@
       refreshIcons();
     }
 
+    function setLoginLoading(on) {
+      const btn = document.getElementById('login-submit-btn');
+      if (!btn) return;
+      btn.disabled = on;
+      btn.classList.toggle('opacity-80', on);
+      btn.classList.toggle('cursor-not-allowed', on);
+      const ico = document.getElementById('login-btn-icon') || btn.querySelector('svg:not(#login-btn-spinner)');
+      if (ico) ico.classList.toggle('hidden', on);
+      document.getElementById('login-btn-spinner').classList.toggle('hidden', !on);
+      document.getElementById('login-btn-text').textContent = on ? 'กำลังเข้าสู่ระบบ...' : 'เข้าสู่ระบบ';
+      ['login-user-search', 'login-password'].forEach(id => { const el = document.getElementById(id); if (el) el.readOnly = on; });
+    }
+
     async function handleLogin(e) {
       e.preventDefault();
+      if (document.getElementById('login-submit-btn')?.disabled) return;
       const errBox = document.getElementById('login-error');
       const errText = document.getElementById('login-error-text');
       errBox.classList.add('hidden');
@@ -1524,19 +1543,29 @@
         return;
       }
 
-      const inputHash = await hashPassword(password);
-      const validHash = user.useSharedPassword ? state.settings.defaultCouncilPasswordHash : user.passwordHash;
-      if (inputHash !== validHash) {
-        errText.textContent = 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
-        errBox.classList.remove('hidden');
-        return;
-      }
+      setLoginLoading(true);
+      try {
+        const inputHash = await hashPassword(password);
+        const validHash = user.useSharedPassword ? state.settings.defaultCouncilPasswordHash : user.passwordHash;
+        if (inputHash !== validHash) {
+          errText.textContent = 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง';
+          errBox.classList.remove('hidden');
+          setLoginLoading(false);
+          return;
+        }
 
-      state.currentUser = user;
-      sessionStorage.setItem('kmcheck_session_uid', user.id);
-      await addAuditLog('LOGIN', 'USER', user.id, `${user.fullName} เข้าสู่ระบบ`);
-      document.getElementById('login-password').value = '';
-      enterApp();
+        state.currentUser = user;
+        sessionStorage.setItem('kmcheck_session_uid', user.id);
+        await addAuditLog('LOGIN', 'USER', user.id, `${user.fullName} เข้าสู่ระบบ`);
+        document.getElementById('login-password').value = '';
+        enterApp();
+      } catch (err) {
+        console.error(err);
+        errText.textContent = 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง';
+        errBox.classList.remove('hidden');
+      }
+      // คืนสถานะปุ่มเมื่อเข้าแอปแล้ว (หน้า login ถูกซ่อนอยู่) หรือเมื่อเกิดข้อผิดพลาด
+      setLoginLoading(false);
     }
 
     async function handleLogout() {
@@ -1554,6 +1583,7 @@
     }
 
     function enterApp() {
+      state.bottleQRAutoMode = false;
       document.body.classList.toggle('viewer-mode', isViewer());
       if (isViewer() && !VIEWER_PAGES.includes(state.currentPage)) state.currentPage = 'dashboard';
       document.getElementById('login-view').classList.add('hidden');
@@ -1580,7 +1610,7 @@
         const disp = getCurrentAY().displayName;
         if (el) el.textContent = disp;
         const elM = document.getElementById('header-ay-label-m');
-        if (elM) elM.textContent = String(disp).replace(/\s*\/\s*/, ' / ');
+        if (elM) elM.textContent = String(disp).replace(/\s*\/\s*/, '/');
       } catch (e) {}
     }
 
@@ -1590,7 +1620,7 @@
     function roleLabel(u) {
       if (!u) return '';
       if (u.role === 'ADMIN') return 'Admin';
-      if (u.role === 'VIEWER') return 'ครู / ผู้บริหาร (ดูอย่างเดียว)';
+      if (u.role === 'VIEWER') return 'ครู / ผู้บริหาร';
       return 'สภานักเรียน';
     }
     function defaultPositionFor(u) {
@@ -1610,7 +1640,7 @@
       { id: 'classrooms', label: 'ตั้งค่าห้องเรียน', icon: 'door-open', adminOnly: true },
       { id: 'history', label: 'ประวัติการมาสาย', icon: 'history', adminOnly: false },
       { id: 'reports', label: 'รายงานและส่งออก', icon: 'file-bar-chart', adminOnly: false },
-      { id: 'inspectors', label: 'รายชื่อสภานักเรียน', icon: 'user-check', adminOnly: true },
+      { id: 'inspectors', label: 'จัดการสิทธิ์ใช้งาน', icon: 'user-check', adminOnly: true },
       { id: 'settings', label: 'ตั้งค่าระบบและเกณฑ์', icon: 'settings', adminOnly: true },
       { id: 'audit', label: 'ประวัติการดำเนินงาน', icon: 'shield-check', adminOnly: true },
     ];
@@ -1689,7 +1719,7 @@
         return showToast('สิทธิ์การใช้งานของคุณไม่สามารถเข้าถึงหน้านี้ได้', 'warning');
       }
       const savedY = window.scrollY;
-      if (state.currentPage === 'bottles' && pageId !== 'bottles') stopBottleQRClock();
+      if (state.currentPage === 'bottles' && pageId !== 'bottles') { stopBottleQRClock(); setBottleQRAuto(false, { silent: true }); }
       state.currentPage = pageId;
       sessionStorage.setItem('kmcheck_last_page', pageId);
       closeSidebar();
@@ -2431,14 +2461,10 @@
                   </div>
                 </div>
 
-                <!-- สวิตช์สลับโหมด QR -->
-                <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
-                  <button type="button" onclick="toggleBottleQRMode(true)" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${isAuto ? 'bg-white text-brand-800 shadow-xs' : 'bg-white/15 text-white hover:bg-white/25'}">
-                    ⚡ ตัดยอดอัตโนมัติ (เปลี่ยนทุก 60 วิ)
-                  </button>
-                  <button type="button" onclick="toggleBottleQRMode(false)" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition ${!isAuto ? 'bg-white text-brand-800 shadow-xs' : 'bg-white/15 text-white hover:bg-white/25'}">
-                    ป้ายถาวร (รอยืนยัน)
-                  </button>
+                <!-- ปุ่มเริ่ม/หยุดตัดยอดอัตโนมัติ -->
+                <div class="flex items-center gap-2 flex-wrap pt-0.5">
+                  ${bottleQRPlayStopButton(isAuto, false)}
+                  <span class="text-[11px] font-semibold text-red-100">${isAuto ? 'โหมดตัดยอดอัตโนมัติ • หยุดเองใน 10 นาที' : 'ป้ายถาวร (รอยืนยัน)'}</span>
                 </div>
               </div>
 
@@ -2471,10 +2497,38 @@
       startBottleQRClock();
     }
 
-    function toggleBottleQRMode(isAuto) {
-      state.bottleQRAutoMode = Boolean(isAuto);
-      localStorage.setItem('kmcheck_qr_auto_mode', isAuto ? '1' : '0');
-      renderPageById('bottles');
+    const BOTTLE_QR_AUTO_MAX_MS = 10 * 60 * 1000;
+    let bottleQRAutoStopTimer = null;
+
+    function bottleQRPlayStopButton(isAuto, fromModal) {
+      const playIcon = '<svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><path d="M8 5v14l11-7z"/></svg>';
+      const stopIcon = '<svg viewBox="0 0 24 24" fill="currentColor" class="w-3.5 h-3.5"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>';
+      const cls = fromModal
+        ? (isAuto ? 'bg-rose-600 hover:bg-rose-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white')
+        : (isAuto ? 'bg-white text-brand-800 shadow-xs' : 'bg-white/15 text-white hover:bg-white/25');
+      return `<button type="button" onclick="toggleBottleQRMode(${isAuto ? 'false' : 'true'}, ${fromModal ? 'true' : 'false'})" class="${fromModal ? 'w-full py-2.5 px-4 text-xs' : 'px-3 py-1.5 text-[11px]'} rounded-xl font-bold transition inline-flex items-center justify-center gap-1.5 ${cls}">${isAuto ? stopIcon + ' หยุด' : playIcon + ' เริ่มตัดยอดอัตโนมัติ'}</button>`;
+    }
+
+    function setBottleQRAuto(on, opts = {}) {
+      const was = state.bottleQRAutoMode;
+      state.bottleQRAutoMode = Boolean(on);
+      state.bottleQRAutoFromModal = Boolean(on && opts.fromModal);
+      if (bottleQRAutoStopTimer) { clearTimeout(bottleQRAutoStopTimer); bottleQRAutoStopTimer = null; }
+      if (on) {
+        bottleQRAutoStopTimer = setTimeout(() => {
+          setBottleQRAuto(false);
+          showToast('ครบ 10 นาที ระบบกลับเป็น QR ป้ายถาวรแล้ว', 'info');
+        }, BOTTLE_QR_AUTO_MAX_MS);
+      }
+      if (opts.silent || was === Boolean(on)) return;
+      bottleQRCurrentSlot = -1;
+      const modalOpen = !document.getElementById('app-modal').classList.contains('hidden') && document.getElementById('bottle-qr-canvas-box');
+      if (state.currentPage === 'bottles') renderPageById('bottles');
+      if (modalOpen) openBottleQRModal();
+    }
+
+    function toggleBottleQRMode(isAuto, fromModal = false) {
+      setBottleQRAuto(Boolean(isAuto), { fromModal: Boolean(fromModal) });
     }
 
     function getBottleQRPortalUrl(forceAuto = null) {
@@ -2554,7 +2608,8 @@
             <div class="mt-2.5 text-xs font-extrabold text-brand-800">สแกนเพื่อส่งขวด • ${escapeHtml(state.settings.schoolName || 'โรงเรียนคำม่วง')}</div>
             <div id="bottle-modal-qr-timer" class="mt-1 text-[11px] font-bold ${isAuto ? 'text-emerald-700' : 'text-slate-500'}">${isAuto ? `รหัสจะเปลี่ยนใหม่อัตโนมัติใน ${getQRSecondsRemaining()} วินาที` : 'ป้าย QR ถาวร (นักเรียนสแกนแล้วรอยืนยัน)'}</div>
           </div>
-          <div class="w-full flex flex-col sm:flex-row gap-2">
+          ${bottleQRPlayStopButton(isAuto, true)}
+          <div class="w-full flex flex-col sm:flex-row gap-2 ${isAuto ? 'hidden' : ''}">
             <button type="button" onclick="copyBottleQRLink()" class="flex-1 py-2.5 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center justify-center gap-1.5">
               <i data-lucide="copy" class="w-4 h-4"></i> คัดลอกลิงก์
             </button>
@@ -2562,7 +2617,8 @@
               <i data-lucide="share" class="w-4 h-4"></i> บันทึก / แชร์รูป QR
             </button>
           </div>
-          <p class="text-[11px] text-slate-400">บน iPad/iPhone กดปุ่ม <b>บันทึก / แชร์รูป QR</b> แล้วเลือก <b>บันทึกรูปภาพ</b> เพื่อเก็บลงอัลบั้มรูป หรือแตะค้างที่รูป QR ได้เลย</p>
+          <p class="text-[11px] text-slate-400 ${isAuto ? '' : 'hidden'}">โหมดอัตโนมัติไม่ให้คัดลอกลิงก์หรือบันทึกรูป เพราะรหัสเปลี่ยนทุก 60 วินาที ถ้าต้องการรูปไปปริ้นท์ ให้กดหยุดก่อน</p>
+          <p class="text-[11px] text-slate-400 ${isAuto ? 'hidden' : ''}">บน iPad/iPhone กดปุ่ม <b>บันทึก / แชร์รูป QR</b> แล้วเลือก <b>บันทึกรูปภาพ</b> เพื่อเก็บลงอัลบั้มรูป หรือแตะค้างที่รูป QR ได้เลย</p>
         </div>
       `, 'max-w-sm');
 
@@ -4044,7 +4100,7 @@
       container.innerHTML = `
         <div class="space-y-4">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div><h1 class="text-xl font-extrabold text-slate-900">รายชื่อสภานักเรียน</h1><p class="text-xs text-slate-500">ทั้งหมด ${activeUsers.length} คน • แสดงชื่อและรูปโปรไฟล์ในหน้าเข้าสู่ระบบทันที</p></div>
+            <div><h1 class="text-xl font-extrabold text-slate-900">จัดการสิทธิ์ใช้งาน</h1><p class="text-xs text-slate-500">ทั้งหมด ${activeUsers.length} คน • แสดงชื่อและรูปโปรไฟล์ในหน้าเข้าสู่ระบบทันที</p></div>
             <div class="flex items-center gap-2 flex-wrap">
               <button onclick="openImportInspectorsModal()" class="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs flex items-center gap-1.5"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>นำเข้า / วางรายชื่อ</span></button>
               <button onclick="openInspectorFormModal()" class="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5"><i data-lucide="user-plus" class="w-4 h-4"></i><span>เพิ่มสภานักเรียน</span></button>
@@ -4076,7 +4132,7 @@
           <div><label class="block text-xs font-bold text-slate-700 mb-1">ชื่อ - สกุล *</label><input id="if-name" type="text" required value="${escapeHtml(u?.fullName || '')}" placeholder="เช่น นายชนะศักดิ์ โสธิธรรม" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div><label class="block text-xs font-bold text-slate-700 mb-1">ตำแหน่ง</label><input id="if-pos" type="text" value="${escapeHtml(u?.position || 'สภานักเรียน')}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
-            <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับสิทธิ์</label><select id="if-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="STAFF" ${(u?.role !== 'ADMIN' && u?.role !== 'VIEWER') ? 'selected' : ''}>สภานักเรียน (Staff)</option><option value="VIEWER" ${u?.role === 'VIEWER' ? 'selected' : ''}>ครู / ผู้บริหาร (ดูรายงานอย่างเดียว)</option><option value="ADMIN" ${u?.role === 'ADMIN' ? 'selected' : ''}>ผู้ดูแลระบบ (Admin)</option></select></div>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับสิทธิ์</label><select id="if-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="STAFF" ${(u?.role !== 'ADMIN' && u?.role !== 'VIEWER') ? 'selected' : ''}>สภานักเรียน (Staff)</option><option value="VIEWER" ${u?.role === 'VIEWER' ? 'selected' : ''}>ครู / ผู้บริหาร</option><option value="ADMIN" ${u?.role === 'ADMIN' ? 'selected' : ''}>ผู้ดูแลระบบ (Admin)</option></select></div>
           </div>
           <div><label class="block text-xs font-bold text-slate-700 mb-1">รูปโปรไฟล์ (URL)</label><input id="if-avatar" type="url" value="${escapeHtml(u?.avatarUrl || '')}" placeholder="https://i.postimg.cc/..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           <div><label class="block text-xs font-bold text-slate-700 mb-1">รหัสผ่านเฉพาะบุคคล (เว้นว่างเพื่อใช้รหัสกลางสภาฯ)</label><input id="if-pw" type="password" placeholder="${u ? 'เว้นว่างหากไม่เปลี่ยน' : 'เว้นว่างใช้รหัสผ่านกลาง'}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
