@@ -373,7 +373,8 @@
     /* fetch พร้อม timeout 12 วินาที */
     window.fetchTimeout = function (url, opts) {
       var ctrl = new AbortController();
-      var t = setTimeout(function () { ctrl.abort(); }, 12000);
+      var ms = (opts && opts.timeoutMs) || 12000;
+      var t = setTimeout(function () { ctrl.abort(); }, ms);
       return fetch(url, Object.assign({}, opts, { signal: ctrl.signal })).finally(function () { clearTimeout(t); });
     };
   </script>
@@ -699,10 +700,11 @@
       return json;
     }
 
-    async function gasPost(payload) {
+    async function gasPost(payload, timeoutMs) {
       const url = getGasApiUrl();
       if (!url) return null;
       const res = await fetchTimeout(url, {
+        timeoutMs,
         method: 'POST',
         credentials: 'omit',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -753,7 +755,7 @@
       await localClear(storeName);
       if (items.length > 0) await localPutMany(storeName, items);
       if (getGasApiUrl()) {
-        await gasPost({ action: 'replaceStore', store: storeName, items });
+        await gasPost({ action: 'replaceStore', store: storeName, items }, 60000);
       }
     }
 
@@ -4482,15 +4484,31 @@
         closeModal();
         updateNotificationBadge();
         renderCurrentPagePreserveScroll();
-        showToast('กำลังล้างข้อมูลออกจาก Google Sheets...', 'info');
+        showToast('กำลังล้างข้อมูลออกจาก Google Sheets... (อาจใช้เวลาสักครู่)', 'info');
+        isSyncingNow = true; // หยุดซิงก์อัตโนมัติชั่วคราว กันข้อมูลเก่าจากชีตไหลกลับมาระหว่างล้าง
+        const failed = [];
         try {
           for (const store of ['lateRecords', 'bottleSubmissions', 'bottleRequests', 'auditLogs']) {
-            await dbReplaceStore(store, []);
+            try {
+              await dbReplaceStore(store, []);
+            } catch (err) {
+              console.error('clear store failed:', store, err);
+              failed.push(`${store}: ${err && err.message ? err.message : err}`);
+            }
           }
+        } finally {
+          isSyncingNow = false;
+        }
+        if (failed.length === 0) {
           await addAuditLog('CLEAR_TEST_DATA', 'SYSTEM', 'main', `ล้างข้อมูลทดสอบ (${counts})`);
           showToast('ล้างข้อมูลทดสอบเรียบร้อยแล้ว พร้อมใช้งานจริง');
-        } catch (err) {
-          showToast('ล้างในเครื่องแล้ว แต่ซิงก์ขึ้นชีตไม่สำเร็จ: ' + err.message, 'warning');
+        } else {
+          showToast('ล้างในเครื่องแล้ว แต่ซิงก์ขึ้นชีตไม่สำเร็จ → ' + failed.join(' | '), 'warning');
+          await showConfirm({
+            title: 'ล้างใน Google Sheets ไม่สำเร็จ',
+            message: 'ข้อความจากระบบ: ' + failed.join(' | ') + '\n\nข้อมูลเดิมในชีตจะกลับมาเมื่อรีเฟรชแอป ให้ลบแถวในชีตด้วยมือ หรือส่งข้อความนี้ให้ผู้พัฒนา',
+            okText: 'รับทราบ'
+          });
         }
       } finally {
         clearTestDataBusy = false;
