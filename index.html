@@ -4001,18 +4001,32 @@
           <div><h1 class="text-xl font-extrabold text-slate-900">รายงานและส่งออกเอกสาร</h1><p class="text-xs text-slate-500">ดูตัวอย่างรายงานก่อนส่งออก เป็นไฟล์ PDF (A4), Excel (.xlsx) และ CSV</p></div>
           <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">ประเภทรายงาน</label><select id="rep-type" onchange="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white"><option value="student_summary">สรุปการมาสายและยอดขวดรายบุคคล</option><option value="pending_bottles">รายชื่อนักเรียนค้างส่งขวด</option><option value="late_log">ประวัติการบันทึกมาสายทั้งหมด</option></select></div>
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับชั้น</label><select id="rep-grade" onchange="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('')}</select></div>
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">ห้องเรียน</label><select id="rep-room" onchange="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกห้องเรียน</option>${rooms.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}</select></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">ประเภทรายงาน</label><select id="rep-type" onchange="onReportTypeChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white"><option value="student_summary">สรุปการมาสายและยอดขวดรายบุคคล</option><option value="pending_bottles">รายชื่อนักเรียนค้างส่งขวด</option><option value="late_log">ประวัติการบันทึกมาสายทั้งหมด</option><option value="roster">ใบรายชื่อนักเรียน (แยกตามห้อง)</option></select></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับชั้น</label><select id="rep-grade" onchange="onReportFilterChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('')}</select></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">ห้องเรียน</label><select id="rep-room" onchange="onReportFilterChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกห้องเรียน</option>${rooms.map(r => `<option value="${escapeHtml(r)}">${escapeHtml(r)}</option>`).join('')}</select></div>
               <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ตั้งแต่วันที่</label><input id="rep-from" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
               <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ถึงวันที่</label><input id="rep-to" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">แนวกระดาษ PDF</label><select id="rep-orient" onchange="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="landscape" selected>A4 แนวนอน (แนะนำ)</option><option value="portrait">A4 แนวตั้ง</option></select></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">แนวกระดาษ PDF</label><select id="rep-orient" onchange="onReportOrientChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="landscape" selected>A4 แนวนอน (แนะนำ)</option><option value="portrait">A4 แนวตั้ง</option></select></div>
+            </div>
+            <div id="rep-roster-opts" class="hidden pt-3 border-t border-slate-100 space-y-3">
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div class="col-span-2"><label class="block text-xs font-bold text-slate-700 mb-1">หัวเรื่องมุมขวาบน</label><input id="rep-roster-sub" type="text" value="รายชื่อนักเรียน" oninput="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white" /></div>
+                <div><label class="block text-xs font-bold text-slate-700 mb-1">คอลัมน์ว่าง (ช่อง)</label><input id="rep-roster-blank" type="number" min="0" max="8" value="5" oninput="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white" /></div>
+                <div><label class="block text-xs font-bold text-slate-700 mb-1">แถวต่อหน้า</label><input id="rep-roster-perpage" type="number" min="5" max="60" value="30" oninput="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white" /></div>
+              </div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-700"><input id="rep-roster-logo" type="checkbox" checked onchange="refreshReportPreviewIfOpen()" class="w-4 h-4 rounded" /> แสดงโลโก้โรงเรียนชิดซ้ายบน</label>
+              <div>
+                <div class="text-xs font-bold text-slate-700 mb-1.5">ชื่อหัวข้อของแต่ละห้อง <span class="font-medium text-slate-400">(ช่องซ้าย = พิมพ์ชื่อเองทั้งหมด ช่องขวา = ข้อความต่อท้ายห้อง เช่น "ห้อง ม.1/1 | Sport Class" จำไว้ในเครื่องนี้)</span></div>
+                <div id="rep-roster-titles" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
+              </div>
             </div>
             <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
               <button type="button" onclick="previewReportDocument()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="eye" class="w-4 h-4"></i><span>ดูตัวอย่างรายงาน</span></button>
               <button type="button" onclick="exportReport('pdf')" class="px-5 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="file-text" class="w-4 h-4"></i><span>ดาวน์โหลด PDF (A4)</span></button>
               <button type="button" onclick="exportReport('xlsx')" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>ส่งออก Excel (.xlsx)</span></button>
               <button type="button" onclick="exportReport('csv')" class="px-5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="download" class="w-4 h-4"></i><span>ส่งออก CSV</span></button>
+              <button type="button" onclick="exportReportImages()" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="image" class="w-4 h-4"></i><span>บันทึกเป็นรูป PNG</span></button>
+              <button type="button" onclick="copyReportImage()" class="px-5 py-2.5 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="copy" class="w-4 h-4"></i><span>คัดลอกรูปภาพ</span></button>
             </div>
           </div>
 
@@ -4036,12 +4050,260 @@
       `;
     }
 
+    /* ---------- ใบรายชื่อนักเรียน (แยกตามห้อง) ---------- */
+    const ROSTER_TITLES_KEY = 'kmst_roster_titles';
+    const ROSTER_PLANS_KEY = 'kmst_roster_plans';
+    function loadRosterMap(key) {
+      try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; }
+    }
+    function loadRosterTitles() { return loadRosterMap(ROSTER_TITLES_KEY); }
+    function onRosterTitleInput(el) {
+      const key = el.dataset.kind === 'plan' ? ROSTER_PLANS_KEY : ROSTER_TITLES_KEY;
+      const t = loadRosterMap(key);
+      const v = el.value.trim();
+      if (v) t[el.dataset.room] = v; else delete t[el.dataset.room];
+      try { localStorage.setItem(key, JSON.stringify(t)); } catch (e) {}
+      refreshReportPreviewIfOpen();
+    }
+    // ชื่อหัวข้อมาตรฐานของห้อง เช่น "ห้อง ม.1/1 | Sport Class" (ส่วนหลัง | คือกลุ่มย่อย หรือชื่อที่ตั้งเอง)
+    function rosterDefaultTitle(label, students, plan) {
+      const first = students[0] || {};
+      const base = (first.classroom || String(label).replace(/\s*\(.*\)\s*$/, '')).trim();
+      const tail = String(plan || '').trim() || (first.subgroup || '').trim();
+      return tail ? `ห้อง ${base} | ${tail}` : `ห้อง ${base}`;
+    }
+    function safeFileName(name) {
+      return String(name || 'report').replace(/[\\/:*?"<>|]/g, '-').replace(/\s+/g, '_');
+    }
+    function getRosterRoomLabels() {
+      const grade = document.getElementById('rep-grade')?.value || '';
+      const room = document.getElementById('rep-room')?.value || '';
+      if (room) return [room];
+      const set = new Set();
+      state.students.filter(s => s.status !== 'INACTIVE').filter(s => !grade || s.gradeLevel === grade)
+        .forEach(s => { const l = getRoomLabel(s); if (l && l !== '-') set.add(l); });
+      return Array.from(set).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+    }
+    function renderRosterOptions() {
+      const box = document.getElementById('rep-roster-titles');
+      if (!box) return;
+      const titles = loadRosterTitles();
+      const plans = loadRosterMap(ROSTER_PLANS_KEY);
+      box.innerHTML = getRosterRoomLabels().map(l => `
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
+          <div class="text-xs font-bold text-slate-700">${escapeHtml(l)}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="text" data-room="${escapeHtml(l)}" data-kind="title" value="${escapeHtml(titles[l] || '')}" placeholder="ชื่อหัวข้อทั้งหมด (เว้นว่าง = อัตโนมัติ)" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
+            <input type="text" data-room="${escapeHtml(l)}" data-kind="plan" value="${escapeHtml(plans[l] || '')}" placeholder="ต่อท้าย | เช่น Sport Class, คณิต-ภาษา" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
+          </div>
+        </div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีห้องเรียนที่มีนักเรียน</div>';
+    }
+    function onReportTypeChange() {
+      const isRoster = document.getElementById('rep-type').value === 'roster';
+      document.getElementById('rep-roster-opts').classList.toggle('hidden', !isRoster);
+      if (isRoster) { document.getElementById('rep-orient').value = 'portrait'; document.getElementById('rep-roster-perpage').value = 30; renderRosterOptions(); }
+      refreshReportPreviewIfOpen();
+    }
+    function onReportFilterChange() {
+      if (document.getElementById('rep-type').value === 'roster') renderRosterOptions();
+      refreshReportPreviewIfOpen();
+    }
+    function onReportOrientChange() {
+      if (document.getElementById('rep-type').value === 'roster') {
+        document.getElementById('rep-roster-perpage').value = document.getElementById('rep-orient').value === 'landscape' ? 18 : 30;
+      }
+      refreshReportPreviewIfOpen();
+    }
+    function readRosterOptions() {
+      const orient = document.getElementById('rep-orient').value;
+      const num = (id, def, min, max) => { const v = parseInt(document.getElementById(id)?.value, 10); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def; };
+      return {
+        showLogo: document.getElementById('rep-roster-logo')?.checked !== false,
+        blankCols: num('rep-roster-blank', 5, 0, 8),
+        perPage: num('rep-roster-perpage', orient === 'landscape' ? 18 : 30, 5, 60),
+        subtitle: (document.getElementById('rep-roster-sub')?.value || '').trim() || 'รายชื่อนักเรียน'
+      };
+    }
+    function buildRosterData() {
+      const grade = document.getElementById('rep-grade').value;
+      const titles = loadRosterTitles();
+      const plans = loadRosterMap(ROSTER_PLANS_KEY);
+      const rooms = getRosterRoomLabels().map(label => {
+        const students = state.students.filter(s => s.status !== 'INACTIVE' && getRoomLabel(s) === label && (!grade || s.gradeLevel === grade))
+          .sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
+        return { label, title: titles[label] || rosterDefaultTitle(label, students, plans[label]), students };
+      }).filter(r => r.students.length > 0);
+      return { rooms, opts: readRosterOptions() };
+    }
+    function rosterFullName(st) { return `${st.prefix || ''}${st.firstName} ${st.lastName}`.trim(); }
+
+    function buildRosterDocumentHTML(data) {
+      const { rooms, opts } = data.roster;
+      const school = escapeHtml(state.settings.schoolName || 'โรงเรียนคำม่วง');
+      const today = formatThaiDate(getBangkokDateParts().dateStr);
+      const logo = opts.showLogo
+        ? `<img src="${escapeHtml(state.settings.logoUrl || DEFAULT_LOGO_URL)}" crossorigin="anonymous" onerror="this.style.display='none'" style="width:56px;height:56px;object-fit:contain;flex:none;" />` : '';
+      const blank = opts.blankCols;
+      const th = 'border:1px solid #f87171;background:#b91c1c;color:#ffffff;font-weight:700;padding:6px 4px;';
+      const pages = [];
+      rooms.forEach(rm => {
+        const total = Math.max(1, Math.ceil(rm.students.length / opts.perPage));
+        for (let ci = 0; ci < total; ci++) pages.push({ rm, ci, total, chunk: rm.students.slice(ci * opts.perPage, (ci + 1) * opts.perPage) });
+      });
+      return pages.map((pg, pi) => `
+        <div class="report-page pdf-sarabun" data-name="${escapeHtml(safeFileName(pg.rm.label + '_หน้า' + (pg.ci + 1)))}" style="background:#ffffff;color:#0f172a;font-family:'Sarabun',sans-serif;padding:20px 24px;box-sizing:border-box;${pi < pages.length - 1 ? 'page-break-after:always;' : ''}">
+          <div style="display:flex;align-items:flex-start;gap:14px;padding-bottom:10px;border-bottom:2px solid #b91c1c;">
+            ${logo}
+            <div style="flex:1;min-width:0;text-align:left;">
+              <div style="font-size:22px;font-weight:700;color:#991b1b;line-height:1.3;">${escapeHtml(pg.rm.title)}</div>
+              <div style="font-size:12px;font-weight:500;color:#64748b;margin-top:2px;">${school} อำเภอคำม่วง จังหวัดกาฬสินธุ์</div>
+            </div>
+            <div style="text-align:right;font-size:11px;color:#64748b;line-height:1.55;flex:none;">
+              <div style="font-size:15px;font-weight:700;color:#991b1b;">${escapeHtml(opts.subtitle)}</div>
+              <div>พิมพ์เมื่อ: ${escapeHtml(today)}</div>
+              <div>หน้าที่ ${pg.ci + 1} / ${pg.total}</div>
+            </div>
+          </div>
+          <table style="width:100%;border-collapse:collapse;font-size:12px;table-layout:fixed;margin-top:12px;">
+            <colgroup><col style="width:52px"><col style="width:140px"><col>${'<col style="width:54px">'.repeat(blank)}</colgroup>
+            <thead><tr style="height:30px;">
+              <th style="${th}text-align:center;">เลขที่</th>
+              <th style="${th}text-align:center;">เลขประจำตัวนักเรียน</th>
+              <th style="${th}text-align:left;padding-left:10px;">ชื่อ - สกุล</th>
+              ${'<th style="' + th + '"></th>'.repeat(blank)}
+            </tr></thead>
+            <tbody>
+              ${pg.chunk.map((st, i) => `
+                <tr style="height:26px;background:${i % 2 === 1 ? '#fff5f5' : '#ffffff'};">
+                  <td style="border:1px solid #e2e8f0;text-align:center;color:#64748b;">${pg.ci * opts.perPage + i + 1}</td>
+                  <td style="border:1px solid #e2e8f0;text-align:center;color:#334155;font-weight:600;">${escapeHtml(String(st.studentCode))}</td>
+                  <td style="border:1px solid #e2e8f0;text-align:left;padding-left:10px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(rosterFullName(st))}</td>
+                  ${'<td style="border:1px solid #e2e8f0;"></td>'.repeat(blank)}
+                </tr>`).join('')}
+            </tbody>
+          </table>
+          ${pg.ci === pg.total - 1 ? `<div style="margin-top:8px;text-align:right;font-size:11px;color:#64748b;">รวมทั้งหมด ${pg.rm.students.length} คน</div>` : ''}
+        </div>`).join('');
+    }
+
+    function exportRosterXlsx(data) {
+      const { rooms, opts } = data.roster;
+      const wb = XLSX.utils.book_new();
+      const used = new Set();
+      const today = formatThaiDate(getBangkokDateParts().dateStr);
+      const school = `${state.settings.schoolName || 'โรงเรียนคำม่วง'} อำเภอคำม่วง จังหวัดกาฬสินธุ์`;
+      const blank = opts.blankCols;
+      rooms.forEach(rm => {
+        const aoa = [
+          [rm.title], [school],
+          [`${opts.subtitle}  •  พิมพ์เมื่อ: ${today}  •  ทั้งหมด ${rm.students.length} คน`], [],
+          ['เลขที่', 'เลขประจำตัวนักเรียน', 'ชื่อ - สกุล', ...Array(blank).fill('')],
+          ...rm.students.map((st, i) => [i + 1, String(st.studentCode), rosterFullName(st), ...Array(blank).fill('')])
+        ];
+        const ws = XLSX.utils.aoa_to_sheet(aoa);
+        ws['!cols'] = [{ wch: 8 }, { wch: 22 }, { wch: 36 }, ...Array(blank).fill({ wch: 10 })];
+        const lastCol = Math.max(3 + blank - 1, 3);
+        ws['!merges'] = [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: lastCol } }));
+        let name = rm.label.replace(/[\\/?*\[\]:]/g, '-').slice(0, 28) || 'Room';
+        let n = name, k = 2;
+        while (used.has(n)) n = `${name.slice(0, 25)}_${k++}`;
+        used.add(n);
+        XLSX.utils.book_append_sheet(wb, ws, n);
+      });
+      XLSX.writeFile(wb, `KMSmartTrack_Roster_${getBangkokDateParts().dateStr}.xlsx`);
+      showToast('ส่งออกไฟล์ Excel เรียบร้อยแล้ว (1 แท็บต่อ 1 ห้อง)');
+    }
+
+    /* ---------- ส่งออกเป็นรูปภาพ / คัดลอกรูป ---------- */
+    async function captureReportCanvases() {
+      if (!window.html2pdf) throw new Error('ไม่พบตัวสร้างรูปภาพ กรุณารีเฟรชหน้าเว็บ');
+      try {
+        if (document.fonts) {
+          await Promise.all(['400', '600', '700'].map(w => document.fonts.load(w + ' 16px "Sarabun"')));
+          await document.fonts.ready;
+        }
+      } catch (e) {}
+      if (!previewReportDocument(true)) return [];
+      await new Promise(r => setTimeout(r, 250));
+      const paper = document.getElementById('report-preview-paper');
+      let pages = Array.from(paper.querySelectorAll('.report-page'));
+      if (pages.length === 0) pages = [paper.firstElementChild || paper];
+      const out = [];
+      for (const el of pages) {
+        const canvas = await html2pdf().set({ html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, logging: false } }).from(el).toCanvas().get('canvas');
+        out.push({ name: el.dataset.name || `รายงาน_${getBangkokDateParts().dateStr}`, canvas });
+      }
+      return out;
+    }
+    const canvasToPngBlob = canvas => new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('สร้างรูปภาพไม่สำเร็จ')), 'image/png'));
+
+    async function exportReportImages() {
+      const data = buildReportData();
+      if (data.rows.length === 0) return showToast('ไม่มีข้อมูลสำหรับเงื่อนไขที่เลือก', 'warning');
+      showToast('กำลังสร้างรูปภาพ กรุณารอสักครู่...', 'info');
+      try {
+        const items = await captureReportCanvases();
+        const files = [];
+        for (const it of items) files.push(new File([await canvasToPngBlob(it.canvas)], `${safeFileName(it.name)}.png`, { type: 'image/png' }));
+        if (files.length === 0) return;
+        if (navigator.canShare && navigator.canShare({ files })) {
+          await navigator.share({ files, title: 'KM Smart Track' });
+          showToast(`สร้างรูปภาพ ${files.length} รูปเรียบร้อยแล้ว`);
+          return;
+        }
+        for (const f of files) {
+          const url = URL.createObjectURL(f);
+          const a = document.createElement('a'); a.href = url; a.download = f.name;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          await new Promise(r => setTimeout(r, 350));
+        }
+        showToast(`ดาวน์โหลดรูปภาพ ${files.length} รูปเรียบร้อยแล้ว`);
+      } catch (err) {
+        if (err && err.name === 'AbortError') return;
+        console.error('image export error:', err);
+        showToast('สร้างรูปภาพไม่สำเร็จ: ' + err.message, 'error');
+      }
+    }
+
+    async function copyReportImage() {
+      const data = buildReportData();
+      if (data.rows.length === 0) return showToast('ไม่มีข้อมูลสำหรับเงื่อนไขที่เลือก', 'warning');
+      if (data.type === 'roster' && data.roster.rooms.length > 1) return showToast('เลือกห้องเรียนเพียงห้องเดียวก่อนคัดลอกรูป (หรือใช้ปุ่มบันทึกเป็นรูป PNG)', 'warning');
+      if (!navigator.clipboard || !window.ClipboardItem) return showToast('เบราว์เซอร์นี้ไม่รองรับการคัดลอกรูป ให้ใช้ปุ่มบันทึกเป็นรูป PNG แทน', 'warning');
+      showToast('กำลังสร้างรูปภาพ...', 'info');
+      // ส่ง Promise เข้า ClipboardItem ทันที เพื่อให้ Safari/iPad ยังนับว่าเป็นการกดของผู้ใช้
+      const blobPromise = (async () => {
+        const items = await captureReportCanvases();
+        if (items.length === 0) throw new Error('ไม่มีรูปให้คัดลอก');
+        if (items.length === 1) return canvasToPngBlob(items[0].canvas);
+        const w = Math.max(...items.map(i => i.canvas.width));
+        const h = items.reduce((sum, i) => sum + i.canvas.height, 0);
+        const merged = document.createElement('canvas'); merged.width = w; merged.height = h;
+        const ctx = merged.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+        let y = 0; items.forEach(i => { ctx.drawImage(i.canvas, 0, y); y += i.canvas.height; });
+        return canvasToPngBlob(merged);
+      })();
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobPromise })]);
+        showToast('คัดลอกรูปภาพแล้ว วางในไลน์หรือเอกสารได้เลย');
+      } catch (err) {
+        console.error('copy image error:', err);
+        showToast('คัดลอกรูปไม่สำเร็จ ให้ใช้ปุ่มบันทึกเป็นรูป PNG แทน', 'error');
+      }
+    }
+
     function buildReportData() {
       const ay = getCurrentAY(), type = document.getElementById('rep-type').value;
       const grade = document.getElementById('rep-grade').value, room = document.getElementById('rep-room').value;
       const from = document.getElementById('rep-from').value, to = document.getElementById('rep-to').value;
-      let title = '', headers = [], rows = [];
-      if (type === 'late_log') {
+      let title = '', headers = [], rows = [], rosterData = null;
+      if (type === 'roster') {
+        rosterData = buildRosterData();
+        title = 'ใบรายชื่อนักเรียน';
+        headers = ['ห้องเรียน', 'เลขที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล'];
+        rows = rosterData.rooms.flatMap(r => r.students.map((st, i) => [r.label, i + 1, String(st.studentCode), rosterFullName(st)]));
+      } else if (type === 'late_log') {
         title = 'รายงานประวัติการมาสาย';
         headers = ['วันที่', 'เวลา', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ห้องเรียน', 'ครั้งที่', 'สภานักเรียน', 'หมายเหตุ'];
         rows = state.lateRecords.filter(r => r.status === 'ACTIVE' && r.academicYearId === ay.id)
@@ -4058,10 +4320,11 @@
           .sort((a, b) => getRoomLabel(a.st).localeCompare(getRoomLabel(b.st), 'th', { numeric: true }) || String(a.st.studentCode || '').localeCompare(String(b.st.studentCode || ''), undefined, { numeric: true }))
           .map(x => [x.seatNo, String(x.st.studentCode), `${x.st.prefix || ''}${x.st.firstName} ${x.st.lastName}`, getRoomLabel(x.st), x.lateCount, x.requiredBottles, x.submittedBottles, x.remainingBottles, x.bottleStatusLabel]);
       }
-      return { title, headers, rows, type, grade, room, from, to, ay };
+      return { title, headers, rows, type, grade, room, from, to, ay, roster: rosterData };
     }
 
     function buildReportDocumentHTML(data) {
+      if (data.type === 'roster') return buildRosterDocumentHTML(data);
       const { title, rows, type, grade, room, from, to, ay } = data;
       const todayThai = formatThaiDate(getBangkokDateParts().dateStr);
       const dateRangeText = (from && to)
@@ -4213,7 +4476,9 @@
       const data = buildReportData();
       const { headers, rows } = data;
       if (rows.length === 0) return showToast('ไม่มีข้อมูลสำหรับเงื่อนไขที่เลือก', 'warning');
-      if (format === 'xlsx') {
+      if (format === 'xlsx' && data.type === 'roster') {
+        exportRosterXlsx(data);
+      } else if (format === 'xlsx') {
         const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
         const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Report');
         XLSX.writeFile(wb, `KMSmartTrack_Report_${getBangkokDateParts().dateStr}.xlsx`);
@@ -4227,7 +4492,7 @@
         if (!window.html2pdf) return showToast('ไม่สามารถโหลดตัวสร้างไฟล์ PDF ได้ กรุณารีเฟรชหน้าเว็บ', 'error');
         const orient = document.getElementById('rep-orient').value;
         const todayThai = formatThaiDate(getBangkokDateParts().dateStr);
-        const fileName = `รายงานการมาสายของนักเรียน_${todayThai.replace(/\s+/g, '_')}.pdf`;
+        const fileName = `${data.type === 'roster' ? 'ใบรายชื่อนักเรียน' : 'รายงานการมาสายของนักเรียน'}_${todayThai.replace(/\s+/g, '_')}.pdf`;
 
         // แสดงตัวอย่างกระดาษจริงบนหน้าจอก่อน แล้วจับภาพจาก element ที่มองเห็นได้จริง (แก้ปัญหา PDF หน้าขาวบน iPad Safari)
         try {
