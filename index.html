@@ -2116,7 +2116,7 @@
           <div id="checkin-search-results" class="space-y-2">
             ${state.students.length === 0
               ? `<div class="p-8 text-center text-xs text-slate-400">ยังไม่มีรายชื่อนักเรียนในระบบ กรุณานำเข้ารายชื่อในเมนู <b>นักเรียน</b> ก่อนใช้งาน</div>`
-              : `<div class="p-6 text-center text-xs text-slate-400">พิมพ์รหัสหรือชื่อนักเรียนที่เดินมาสาย แล้วแตะชื่อเพื่อดูยอดขวดและกดยืนยันบันทึก</div>`
+              : `<div class="p-6 text-center text-xs text-slate-400">พิมพ์รหัสหรือชื่อนักเรียนที่มาสาย แล้วแตะชื่อเพื่อดูยอดขวดและกดยืนยันบันทึก</div>`
             }
           </div>
         </div>
@@ -2137,7 +2137,7 @@
       const roomFilter = state.checkinRoomFilter;
 
       if (!q && !roomFilter) {
-        resBox.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">พิมพ์รหัสหรือชื่อนักเรียนที่เดินมาสาย แล้วแตะชื่อเพื่อดูยอดขวดและกดยืนยันบันทึก</div>`;
+        resBox.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">พิมพ์รหัสหรือชื่อนักเรียนที่มาสาย แล้วแตะชื่อเพื่อดูยอดขวดและกดยืนยันบันทึก</div>`;
         return;
       }
 
@@ -4425,8 +4425,76 @@
               </label>
             </div>
           </div>
+
+          <div class="bg-white rounded-3xl p-5 border border-red-200 shadow-xs space-y-3">
+            <h3 class="text-sm font-bold text-red-800">ล้างข้อมูลทดสอบ (เริ่มใช้งานจริง)</h3>
+            <p class="text-xs text-slate-500">ลบประวัติการมาสาย รายการส่งขวด คิวรอยืนยัน และประวัติดำเนินงานทั้งหมดในครั้งเดียว โดยคงรายชื่อนักเรียน ห้องเรียน ผู้ใช้ และการตั้งค่าไว้</p>
+            <button type="button" onclick="openClearTestDataModal()" class="px-4 py-2.5 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-bold flex items-center gap-1.5"><i data-lucide="trash-2" class="w-4 h-4"></i> ล้างข้อมูลทดสอบ</button>
+          </div>
         </div>
       `;
+    }
+
+    function openClearTestDataModal() {
+      if (!isAdmin()) return showToast('เฉพาะผู้ดูแลระบบเท่านั้น', 'warning');
+      openModal('ล้างข้อมูลทดสอบ', `
+        <div class="space-y-4">
+          <div class="rounded-2xl bg-red-50 border border-red-200 p-4 text-xs text-red-800 space-y-1.5">
+            <div class="font-bold">จะถูกลบถาวร (ทั้งในเครื่องและ Google Sheets)</div>
+            <div>• ประวัติการมาสาย ${state.lateRecords.length.toLocaleString()} รายการ</div>
+            <div>• รายการส่งขวด ${state.bottleSubmissions.length.toLocaleString()} รายการ</div>
+            <div>• คิวรอยืนยันจาก QR ${state.bottleRequests.length.toLocaleString()} รายการ</div>
+            <div>• ประวัติการดำเนินงาน ${state.auditLogs.length.toLocaleString()} รายการ</div>
+          </div>
+          <div class="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 text-xs text-emerald-800 space-y-1.5">
+            <div class="font-bold">ที่จะคงไว้</div>
+            <div>รายชื่อนักเรียน ห้องเรียน ผู้ใช้และสิทธิ์ ภาคเรียน เกณฑ์ขวด และการตั้งค่าทั้งหมด</div>
+          </div>
+          <label class="flex items-center gap-2 text-xs font-semibold text-slate-700">
+            <input id="clear-backup-first" type="checkbox" checked class="w-4 h-4 rounded" /> ดาวน์โหลดไฟล์สำรองก่อนล้าง (แนะนำ)
+          </label>
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1">พิมพ์คำว่า <span class="text-red-700">ล้างข้อมูล</span> เพื่อยืนยัน</label>
+            <input id="clear-confirm-input" type="text" autocomplete="off" oninput="document.getElementById('clear-confirm-btn').disabled = this.value.trim() !== 'ล้างข้อมูล'" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
+          </div>
+          <div class="flex gap-2.5">
+            <button type="button" onclick="closeModal()" class="flex-1 px-4 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-bold">ยกเลิก</button>
+            <button id="clear-confirm-btn" type="button" disabled onclick="clearTestData()" class="flex-1 px-4 py-3 rounded-2xl bg-red-700 hover:bg-red-800 text-white text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed">ล้างข้อมูลทดสอบ</button>
+          </div>
+        </div>
+      `, 'max-w-md');
+    }
+
+    let clearTestDataBusy = false;
+    async function clearTestData() {
+      if (!isAdmin() || clearTestDataBusy) return;
+      if (document.getElementById('clear-confirm-input')?.value.trim() !== 'ล้างข้อมูล') return;
+      clearTestDataBusy = true;
+      const btn = document.getElementById('clear-confirm-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'กำลังล้างข้อมูล...'; }
+      try {
+        if (document.getElementById('clear-backup-first')?.checked) backupDatabaseJSON();
+        const counts = `มาสาย ${state.lateRecords.length}, ส่งขวด ${state.bottleSubmissions.length}, คิว ${state.bottleRequests.length}, ประวัติ ${state.auditLogs.length}`;
+        state.lateRecords = [];
+        state.bottleSubmissions = [];
+        state.bottleRequests = [];
+        state.auditLogs = [];
+        closeModal();
+        updateNotificationBadge();
+        renderCurrentPagePreserveScroll();
+        showToast('กำลังล้างข้อมูลออกจาก Google Sheets...', 'info');
+        try {
+          for (const store of ['lateRecords', 'bottleSubmissions', 'bottleRequests', 'auditLogs']) {
+            await dbReplaceStore(store, []);
+          }
+          await addAuditLog('CLEAR_TEST_DATA', 'SYSTEM', 'main', `ล้างข้อมูลทดสอบ (${counts})`);
+          showToast('ล้างข้อมูลทดสอบเรียบร้อยแล้ว พร้อมใช้งานจริง');
+        } catch (err) {
+          showToast('ล้างในเครื่องแล้ว แต่ซิงก์ขึ้นชีตไม่สำเร็จ: ' + err.message, 'warning');
+        }
+      } finally {
+        clearTestDataBusy = false;
+      }
     }
 
     async function saveGeneralSettings(e) {
