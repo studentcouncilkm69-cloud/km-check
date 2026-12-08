@@ -3361,7 +3361,7 @@
           </div>
           <div><label class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ</label><input id="sf-notes" type="text" value="${escapeHtml(st?.notes || '')}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           <div class="flex items-center justify-between pt-3 border-t border-slate-100">
-            ${st ? `<button type="button" onclick="deactivateStudent('${st.id}')" class="px-3.5 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100">ปิดใช้งาน</button>` : '<div></div>'}
+            ${st ? `<div class="flex items-center gap-2"><button type="button" onclick="deleteStudent('${st.id}')" class="px-3.5 py-2 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700">ลบชื่อ</button><button type="button" onclick="deactivateStudent('${st.id}')" class="px-3.5 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100">ปิดใช้งาน</button></div>` : '<div></div>'}
             <div class="flex items-center gap-2">
               <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-sm font-bold">ยกเลิก</button>
               <button type="submit" class="px-5 py-2.5 rounded-xl bg-brand-700 text-white text-sm font-bold">บันทึกข้อมูล</button>
@@ -3397,6 +3397,36 @@
       showToast('บันทึกข้อมูลนักเรียนเรียบร้อยแล้ว');
       await dbPut('students', obj);
       await addAuditLog(existing ? 'UPDATE_STUDENT' : 'CREATE_STUDENT', 'STUDENT', obj.id, `${existing ? 'แก้ไข' : 'เพิ่ม'}ข้อมูลนักเรียน ${obj.studentCode} ${obj.firstName}`);
+    }
+
+    async function deleteStudent(studentId) {
+      if (isViewer()) return showToast('สิทธิ์ครู / ผู้บริหารดูข้อมูลได้อย่างเดียว', 'warning');
+      const st = state.students.find(s => s.id === studentId);
+      if (!st) return;
+      const lateN = state.lateRecords.filter(r => r.studentId === studentId).length;
+      const subN = state.bottleSubmissions.filter(r => r.studentId === studentId).length;
+      const hist = (lateN || subN) ? ` นักเรียนคนนี้มีประวัติมาสาย ${lateN} รายการ และส่งขวด ${subN} รายการ ประวัติเหล่านี้จะยังคงอยู่` : '';
+      const ok = await showConfirm({
+        title: 'ลบชื่อนักเรียน',
+        message: `ต้องการลบ "${st.prefix || ''}${st.firstName} ${st.lastName}" (รหัส ${st.studentCode}) ออกจากระบบและ Google Sheets ใช่หรือไม่?${hist}`,
+        okText: 'ยืนยันลบชื่อ'
+      });
+      if (!ok) return;
+      const label = `${st.studentCode} ${st.firstName} ${st.lastName}`;
+      state.students = state.students.filter(s => s.id !== studentId);
+      closeModal();
+      renderCurrentPagePreserveScroll();
+      showToast('กำลังลบชื่อออกจาก Google Sheets...', 'info');
+      isSyncingNow = true; // กันซิงก์อัตโนมัติดึงข้อมูลเก่ากลับมาระหว่างลบ
+      try {
+        await dbReplaceStore('students', state.students);
+        await addAuditLog('DELETE_STUDENT', 'STUDENT', studentId, `ลบชื่อนักเรียน ${label}`);
+        showToast('ลบชื่อนักเรียนเรียบร้อยแล้ว');
+      } catch (err) {
+        showToast('ลบในเครื่องแล้ว แต่ซิงก์ขึ้นชีตไม่สำเร็จ: ' + err.message, 'warning');
+      } finally {
+        isSyncingNow = false;
+      }
     }
 
     async function deactivateStudent(studentId) {
@@ -3522,15 +3552,97 @@
       processStudentImportRows(rows);
     }
 
+    /* อ่านใบรายชื่อนักเรียนแบบพิมพ์ (มีหัวกระดาษ ชื่อห้องอยู่ในหัวเรื่อง แถวคั่นกลุ่ม และแถวสรุปชาย/หญิง/รวม)
+       คืนค่า null ถ้าไม่ใช่รูปแบบนี้ เพื่อให้ใช้ตัวอ่านแบบตารางปกติต่อ */
+    function parsePrintedRoster(rawRows) {
+      const cell = v => String(v ?? '').trim();
+      const isCode = v => /^\d{4,6}$/.test(cell(v));
+      const PREFIXES = ['นาย', 'นางสาว', 'นาง', 'เด็กชาย', 'เด็กหญิง', 'ด.ช.', 'ด.ญ.', 'น.ส.'];
+      const NOTE_RE = /พักการเรียน|พักเรียน|ลาออก|ย้ายออก|จำหน่าย|พ้นสภาพ/;
+      const HEADER_RE = /เลขประจำตัว|เลขที่|คำนำหน้า|นามสกุล|รหัส/;
+      const TITLE_RE = /ครูประจำชั้น|ภาคเรียน|ปีการศึกษา|รายชื่อนักเรียน|แผนการเรียน|หมายเหตุ/;
+      const ROOM_RE = /มัธยมศึกษาปีที่\s*(\d+)\s*\/\s*(\d+)|ม\.\s*(\d+)\s*\/\s*(\d+)/;
+      const rows = rawRows.map(r => r.map(cell));
+
+      const firstRow = rows.find(r => r.some(c => c !== ''));
+      if (!firstRow) return null;
+      const cleanHeader = firstRow.some(c => /รหัส|เลขประจำตัว|code/i.test(c)) &&
+        firstRow.some(c => /^ชื่อ$|first|ชื่อ-/i.test(c)) && !firstRow.some(c => /^เลขที่$/.test(c));
+      if (cleanHeader) return null;
+
+      const dataInfo = row => {
+        const c = row.findIndex(isCode);
+        if (c < 0) return null;
+        const after = row.slice(c + 1).filter(Boolean);
+        if (after.length < 1 || !/[ก-๙]/.test(after[0])) return null;
+        return { c, after };
+      };
+      const firstDataIdx = rows.findIndex(r => dataInfo(r));
+      if (firstDataIdx < 0) return null;
+      if (firstDataIdx === 0 && dataInfo(rows[0]).c === 0) return null; // วางข้อมูลแบบไม่มีหัวตาราง ใช้ตัวอ่านเดิม
+
+      const out = [];
+      const errors = [];
+      const groups = new Map();
+      let room = '', sub = '', seenData = false;
+      rows.forEach(cells => {
+        const text = cells.filter(Boolean).join(' ');
+        if (!text) return;
+        const d = dataInfo(cells);
+        if (d) {
+          seenData = true;
+          const code = cells[d.c];
+          // หมายเหตุ เช่น พักการเรียน: นำเข้าเป็นนักเรียนปกติ และเก็บข้อความไว้ในช่องหมายเหตุ
+          const noteCell = d.after.find(v => NOTE_RE.test(v)) || '';
+          let nameCells = d.after.filter(v => !NOTE_RE.test(v));
+          let rowRoom = '';
+          const roomIdx = nameCells.findIndex(v => /^ม\.\s*\d+\s*\/\s*\d+/.test(v));
+          if (roomIdx >= 0) { rowRoom = nameCells[roomIdx].replace(/\s+/g, ''); nameCells = nameCells.slice(0, roomIdx); }
+          let prefix = '', first = '', last = '';
+          if (PREFIXES.includes(nameCells[0]) && nameCells.length >= 2) {
+            prefix = nameCells[0]; first = nameCells[1]; last = nameCells[2] || '';
+          } else {
+            const sp = splitThaiFullName(nameCells.join(' '));
+            prefix = sp.prefix; first = sp.firstName; last = sp.lastName;
+          }
+          if (!first) { errors.push(`รหัส ${code}: อ่านชื่อไม่ได้`); return; }
+          const rr = rowRoom || room;
+          out.push([code, prefix, first, last, '', rr, sub, noteCell]);
+          const key = `${rr || '(ไม่พบชื่อห้อง)'}${sub ? ` (${sub})` : ''}`;
+          groups.set(key, (groups.get(key) || 0) + 1);
+          return;
+        }
+        const m = text.match(ROOM_RE);
+        if (m) { room = m[1] ? `ม.${m[1]}/${m[2]}` : `ม.${m[3]}/${m[4]}`; sub = ''; seenData = false; return; }
+        if (HEADER_RE.test(text) || TITLE_RE.test(text)) return;
+        if (/(^|\s)(ชาย|หญิง|รวม)(\s|$)/.test(text) && /คน/.test(text)) { seenData = false; sub = ''; return; }
+        if (seenData && cells.filter(Boolean).length <= 2) sub = text.replace(/\s*\([^)]*\)/g, '').trim() || text;
+      });
+      if (out.length === 0) return null;
+      const header = ['รหัสนักเรียน', 'คำนำหน้า', 'ชื่อ', 'นามสกุล', 'ระดับชั้น', 'ห้องเรียน', 'กลุ่มย่อย', 'หมายเหตุ'];
+      return { rows: [header, ...out], errors, groups };
+    }
+
     function processStudentImportRows(rawRows) {
       const selectRoom = document.getElementById('imp-override-room').value.trim();
       const customRoom = document.getElementById('imp-override-room-custom').value.trim();
       const overrideRoom = customRoom || selectRoom;
 
+      let printedInfo = '';
+      let printedErrors = [];
+      const printed = parsePrintedRoster(rawRows);
+      if (printed) {
+        rawRows = printed.rows;
+        printedErrors = printed.errors;
+        const lines = Array.from(printed.groups.entries()).map(([k, n]) => `${escapeHtml(overrideRoom || k)} = ${n} คน`);
+        const noRoom = !overrideRoom && printed.groups.has('(ไม่พบชื่อห้อง)');
+        printedInfo = `<div class="p-2.5 rounded-xl ${noRoom ? 'bg-amber-50 border-amber-200 text-amber-800' : 'bg-emerald-50 border-emerald-200 text-emerald-800'} border text-[11px] mb-3">ตรวจพบรูปแบบใบรายชื่อนักเรียน อ่านได้: ${lines.join(' • ')}${noRoom ? '<br>ไม่พบชื่อห้องในหัวกระดาษ ให้พิมพ์ชื่อห้องในช่อง "หรือพิมพ์ชื่อห้องเอง" แล้วเลือกไฟล์/กดตรวจสอบใหม่' : ''}</div>`;
+      }
+
       const existingCodes = new Set(state.students.map(s => s.studentCode));
       const seenInFile = new Set();
       let newCount = 0, updateCount = 0;
-      const errors = [];
+      const errors = [...printedErrors];
       pendingStudentImport = [];
 
       const trimmedRows = rawRows.map(r => {
@@ -3553,6 +3665,7 @@
             else if (hl.includes('ชื่อ-สกุล') || hl.includes('ชื่อ-นามสกุล') || hl.includes('fullname')) colMap.fullName = i;
             else if (hl === 'ชื่อ' || hl.includes('first')) colMap.firstName = i;
             else if (hl.includes('นามสกุล') || hl.includes('last')) colMap.lastName = i;
+            else if (hl.includes('หมายเหตุ') || hl.includes('note')) colMap.notes = i;
             else if (hl.includes('ระดับชั้น') || hl === 'ชั้น' || hl.includes('grade')) colMap.grade = i;
             else if (hl.includes('ห้อง') || hl.includes('room')) colMap.room = i;
             else if (hl.includes('กลุ่ม') || hl.includes('sub')) colMap.subgroup = i;
@@ -3562,7 +3675,7 @@
 
       for (let i = startIdx; i < trimmedRows.length; i++) {
         const r = trimmedRows[i];
-        let code = '', prefix = '', firstName = '', lastName = '', gradeLevel = '', classroom = '', subgroup = '';
+        let code = '', prefix = '', firstName = '', lastName = '', gradeLevel = '', classroom = '', subgroup = '', notes = '';
 
         if (colMap && (colMap.code !== undefined || colMap.fullName !== undefined || colMap.firstName !== undefined)) {
           code = String(r[colMap.code] ?? '').trim();
@@ -3581,6 +3694,7 @@
           classroom = overrideRoom || (colMap.room !== undefined ? String(r[colMap.room] ?? '').trim() : '');
           gradeLevel = colMap.grade !== undefined ? String(r[colMap.grade] ?? '').trim() : '';
           subgroup = colMap.subgroup !== undefined ? String(r[colMap.subgroup] ?? '').trim() : '';
+          notes = colMap.notes !== undefined ? String(r[colMap.notes] ?? '').trim() : '';
         } else if (r.length === 1) {
           // รองรับกรณีวางข้อความที่คั่นด้วยช่องว่าง (Space) เช่น "16031  นายณัฐภัทร บุญทานนท" หรือ "1 16031 นายณัฐภัทร บุญทานนท ม.5/1"
           let line = String(r[0] || '').replace(/\s+/g, ' ').trim();
@@ -3629,10 +3743,11 @@
         seenInFile.add(code);
 
         if (existingCodes.has(code)) updateCount++; else newCount++;
-        pendingStudentImport.push({ studentCode: code, prefix, firstName, lastName, gradeLevel, classroom, subgroup });
+        pendingStudentImport.push(notes ? { studentCode: code, prefix, firstName, lastName, gradeLevel, classroom, subgroup, notes } : { studentCode: code, prefix, firstName, lastName, gradeLevel, classroom, subgroup });
       }
 
       document.getElementById('imp-preview-area').innerHTML = `
+        ${printedInfo}
         <div class="grid grid-cols-4 gap-2 text-center mb-3">
           <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200"><div class="text-[10px] text-slate-500">ทั้งหมด</div><div class="text-base font-extrabold">${trimmedRows.length - startIdx}</div></div>
           <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div class="text-[10px] text-emerald-700">เพิ่มใหม่</div><div class="text-base font-extrabold text-emerald-800">${newCount}</div></div>
@@ -3662,7 +3777,7 @@
           const upd = { ...existing, ...item, status: 'ACTIVE', updatedAt: nowIso };
           byCode.set(item.studentCode, upd); toSave.push(upd);
         } else {
-          const created = { id: uid('stu'), ...item, nickname: '', academicYearId: ayId, status: 'ACTIVE', notes: '', createdAt: nowIso, updatedAt: nowIso };
+          const created = { id: uid('stu'), ...item, nickname: '', academicYearId: ayId, status: 'ACTIVE', notes: item.notes || '', createdAt: nowIso, updatedAt: nowIso };
           byCode.set(item.studentCode, created); toSave.push(created);
         }
       });
