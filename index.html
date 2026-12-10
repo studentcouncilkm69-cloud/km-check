@@ -2274,6 +2274,7 @@
       const stats = getStudentStats(studentId, ay.id);
       const seatNo = getStudentSeatNumber(studentId);
       const alreadyToday = state.lateRecords.find(r => r.studentId === studentId && r.lateDate === state.checkinDate && r.status === 'ACTIVE');
+      const withBottle = getWithBottlePref();
 
       const nextCount = alreadyToday ? stats.lateCount : stats.lateCount + 1;
       const activeRule = getActiveRule();
@@ -2333,18 +2334,37 @@
             </div>
           `}
 
+          ${(!alreadyToday && nextRemaining > 0) ? `
+            <label class="flex items-center gap-2.5 p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 cursor-pointer">
+              <input id="ci-with-bottle" type="checkbox" ${withBottle ? 'checked' : ''} onchange="onLateWithBottleToggle(this)" class="w-4 h-4 rounded" />
+              <span>รับขวดพร้อมกัน ${nextRemaining} ขวด (นักเรียนนำมาส่งแล้ว) <span class="font-medium text-emerald-700">ไม่ติ๊ก = บันทึกมาสายอย่างเดียว</span></span>
+            </label>` : ''}
+
           <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2">
-            ${(alreadyToday || nextRemaining > 0) ? `<button type="button" onclick="handleLateAndBottleNow('${st.id}', ${alreadyToday ? 'true' : 'false'}, ${nextRemaining})" class="px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
-              <i data-lucide="recycle" class="w-4 h-4"></i> ${alreadyToday ? `รับส่งขวด (${nextRemaining} ขวด)` : `มาสาย + ส่งขวดครบ (${nextRemaining} ขวด)`}
+            ${alreadyToday ? `<button type="button" onclick="handleLateAndBottleNow('${st.id}', true, ${nextRemaining})" class="px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
+              <i data-lucide="recycle" class="w-4 h-4"></i> รับส่งขวด (${nextRemaining} ขวด)
             </button>` : '<span></span>'}
             <div class="flex items-center gap-2 justify-end">
               <button type="button" onclick="closeModal()" class="px-4 py-3 rounded-2xl border border-slate-200 text-slate-700 text-sm font-bold">ปิด</button>
-              ${alreadyToday ? '' : `<button type="button" onclick="saveSingleLateCheckin('${st.id}')" class="flex-1 sm:flex-none px-6 py-3 rounded-2xl hero-red-gradient text-white text-sm font-extrabold shadow-md">ยืนยันบันทึกมาสาย</button>`}
+              ${alreadyToday ? '' : `<button id="ci-confirm-btn" type="button" onclick="confirmLateCheckin('${st.id}', ${nextRemaining})" class="flex-1 sm:flex-none px-6 py-3 rounded-2xl hero-red-gradient text-white text-sm font-extrabold shadow-md">บันทึกการมาสาย</button>`}
             </div>
           </div>
         </div>
       `;
       openModal('ยืนยันการบันทึกการมาสาย', html, 'max-w-md');
+    }
+
+    // จำค่าที่เลือกไว้ในเครื่อง (ค่าเริ่มต้น = ติ๊ก รับขวดพร้อมกัน)
+    function getWithBottlePref() {
+      try { return localStorage.getItem('kmst_late_with_bottle') !== '0'; } catch (e) { return true; }
+    }
+    function onLateWithBottleToggle(cb) {
+      try { localStorage.setItem('kmst_late_with_bottle', cb.checked ? '1' : '0'); } catch (e) {}
+    }
+    function confirmLateCheckin(studentId, nextRemaining) {
+      const cb = document.getElementById('ci-with-bottle');
+      if (cb && cb.checked && nextRemaining > 0) return handleLateAndBottleNow(studentId, false, nextRemaining);
+      return saveSingleLateCheckin(studentId);
     }
 
     function setQuickLateNote(text) {
@@ -4016,7 +4036,7 @@
               </div>
               <label class="flex items-center gap-2 text-xs font-semibold text-slate-700"><input id="rep-roster-logo" type="checkbox" checked onchange="refreshReportPreviewIfOpen()" class="w-4 h-4 rounded" /> แสดงโลโก้โรงเรียนชิดซ้ายบน</label>
               <div>
-                <div class="text-xs font-bold text-slate-700 mb-1.5">ชื่อหัวข้อของแต่ละห้อง <span class="font-medium text-slate-400">(ช่องซ้าย = พิมพ์ชื่อเองทั้งหมด ช่องขวา = ข้อความต่อท้ายห้อง เช่น "ห้อง ม.1/1 | Sport Class" จำไว้ในเครื่องนี้)</span></div>
+                <div class="text-xs font-bold text-slate-700 mb-1.5">ชื่อหัวข้อของแต่ละห้อง <span class="font-medium text-slate-400">(ช่องซ้าย = พิมพ์ชื่อเองทั้งหมด ช่องขวา = ข้อความต่อท้ายห้อง เช่น "ห้อง ม.1/1 | Sport Class" บันทึกขึ้น Google Sheets ให้อัตโนมัติ)</span></div>
                 <div id="rep-roster-titles" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
               </div>
             </div>
@@ -4057,12 +4077,35 @@
       try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; }
     }
     function loadRosterTitles() { return loadRosterMap(ROSTER_TITLES_KEY); }
+    // ชื่อหัวข้อ/ข้อความต่อท้ายของแต่ละห้อง เก็บใน state.settings.rosterTitles (ซิงก์ขึ้นชีตแท็บ "ตั้งค่าระบบ")
+    // และสำรองไว้ใน localStorage ของเครื่อง เผื่อสคริปต์ชีตยังไม่ได้อัปเดต
+    function getRosterMeta() {
+      let cloud = state.settings.rosterTitles;
+      if (typeof cloud === 'string') { try { cloud = JSON.parse(cloud); } catch (e) { cloud = null; } }
+      if (!cloud || typeof cloud !== 'object') cloud = {};
+      const legacyT = loadRosterMap(ROSTER_TITLES_KEY), legacyP = loadRosterMap(ROSTER_PLANS_KEY);
+      const out = {};
+      new Set([...Object.keys(legacyT), ...Object.keys(legacyP)]).forEach(k => { out[k] = { title: legacyT[k] || '', plan: legacyP[k] || '' }; });
+      Object.keys(cloud).forEach(k => { out[k] = { title: String((cloud[k] && cloud[k].title) || ''), plan: String((cloud[k] && cloud[k].plan) || '') }; });
+      return out;
+    }
+    let rosterMetaSaveTimer = null;
     function onRosterTitleInput(el) {
-      const key = el.dataset.kind === 'plan' ? ROSTER_PLANS_KEY : ROSTER_TITLES_KEY;
-      const t = loadRosterMap(key);
+      const room = el.dataset.room, kind = el.dataset.kind === 'plan' ? 'plan' : 'title';
       const v = el.value.trim();
-      if (v) t[el.dataset.room] = v; else delete t[el.dataset.room];
-      try { localStorage.setItem(key, JSON.stringify(t)); } catch (e) {}
+      const meta = getRosterMeta();
+      meta[room] = { title: (meta[room] && meta[room].title) || '', plan: (meta[room] && meta[room].plan) || '' };
+      meta[room][kind] = v;
+      state.settings.rosterTitles = meta;
+      // สำรองในเครื่อง
+      [[ROSTER_TITLES_KEY, 'title'], [ROSTER_PLANS_KEY, 'plan']].forEach(([key, k]) => {
+        const m = loadRosterMap(key);
+        if (meta[room][k]) m[room] = meta[room][k]; else delete m[room];
+        try { localStorage.setItem(key, JSON.stringify(m)); } catch (e) {}
+      });
+      // บันทึกขึ้นชีตหลังหยุดพิมพ์ครู่หนึ่ง
+      clearTimeout(rosterMetaSaveTimer);
+      rosterMetaSaveTimer = setTimeout(() => { dbPut('settings', state.settings); }, 900);
       refreshReportPreviewIfOpen();
     }
     // ชื่อหัวข้อมาตรฐานของห้อง เช่น "ห้อง ม.1/1 | Sport Class" (ส่วนหลัง | คือกลุ่มย่อย หรือชื่อที่ตั้งเอง)
@@ -4087,14 +4130,13 @@
     function renderRosterOptions() {
       const box = document.getElementById('rep-roster-titles');
       if (!box) return;
-      const titles = loadRosterTitles();
-      const plans = loadRosterMap(ROSTER_PLANS_KEY);
+      const meta = getRosterMeta();
       box.innerHTML = getRosterRoomLabels().map(l => `
         <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
           <div class="text-xs font-bold text-slate-700">${escapeHtml(l)}</div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input type="text" data-room="${escapeHtml(l)}" data-kind="title" value="${escapeHtml(titles[l] || '')}" placeholder="ชื่อหัวข้อทั้งหมด (เว้นว่าง = อัตโนมัติ)" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
-            <input type="text" data-room="${escapeHtml(l)}" data-kind="plan" value="${escapeHtml(plans[l] || '')}" placeholder="ต่อท้าย | เช่น Sport Class, คณิต-ภาษา" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
+            <input type="text" data-room="${escapeHtml(l)}" data-kind="title" value="${escapeHtml((meta[l] && meta[l].title) || '')}" placeholder="ชื่อหัวข้อทั้งหมด (เว้นว่าง = อัตโนมัติ)" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
+            <input type="text" data-room="${escapeHtml(l)}" data-kind="plan" value="${escapeHtml((meta[l] && meta[l].plan) || '')}" placeholder="ต่อท้าย | เช่น Sport Class, คณิต-ภาษา" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
           </div>
         </div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีห้องเรียนที่มีนักเรียน</div>';
     }
@@ -4126,12 +4168,11 @@
     }
     function buildRosterData() {
       const grade = document.getElementById('rep-grade').value;
-      const titles = loadRosterTitles();
-      const plans = loadRosterMap(ROSTER_PLANS_KEY);
+      const meta = getRosterMeta();
       const rooms = getRosterRoomLabels().map(label => {
         const students = state.students.filter(s => s.status !== 'INACTIVE' && getRoomLabel(s) === label && (!grade || s.gradeLevel === grade))
           .sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
-        return { label, title: titles[label] || rosterDefaultTitle(label, students, plans[label]), students };
+        return { label, title: (meta[label] && meta[label].title) || rosterDefaultTitle(label, students, meta[label] && meta[label].plan), students };
       }).filter(r => r.students.length > 0);
       return { rooms, opts: readRosterOptions() };
     }
@@ -5414,7 +5455,7 @@
 
     /* ---- ครู/ผู้บริหาร: ดูอย่างเดียว บล็อกฟังก์ชันที่แก้ไขข้อมูล ---- */
     ['openStudentFormModal','saveStudentForm','deactivateStudent','openImportStudentsModal','commitStudentImport',
-     'openBulkStudentsModal','bulkAssignRoomToStudents','bulkDeleteStudents','saveSingleLateCheckin','handleLateAndBottleNow',
+     'openBulkStudentsModal','bulkAssignRoomToStudents','bulkDeleteStudents','saveSingleLateCheckin','handleLateAndBottleNow','confirmLateCheckin',
      'voidLateRecord','openBottleSubmitModal','saveBottleSubmission','voidBottleSubmission','approveBottleRequest',
      'rejectBottleRequest','approveAllBottleRequests','saveSingleClassroom','deleteClassroom','generateClassroomsBulk',
      'saveInspectorForm','deleteInspector','saveImportedInspectors','saveGeneralSettings','saveBottleRule','saveSharedPassword',
