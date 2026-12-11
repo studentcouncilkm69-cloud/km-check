@@ -534,6 +534,48 @@
       return { prefix, firstName, lastName };
     }
 
+    // แก้กรณีนามสกุลหาย: ชื่อ+นามสกุลติดกันในช่องเดียว / คำนำหน้าติดกับชื่อ
+    function normalizeNameParts(prefix, first, last) {
+      let p = String(prefix || '').trim(), f = String(first || '').trim(), l = String(last || '').trim();
+      if (!l && /\s/.test(f)) {
+        const sp = splitThaiFullName(f);
+        f = sp.firstName; l = sp.lastName;
+        if (!p) p = sp.prefix;
+      }
+      return { prefix: p, firstName: f, lastName: l };
+    }
+
+    // ซ่อมข้อมูลเดิม: แยก "ม.5/7 (กีฬา)" ออกเป็นห้อง+กลุ่มย่อย และกู้นามสกุลที่หายไป
+    function repairStudentData(list) {
+      const changed = [];
+      list.forEach(st => {
+        let ch = false;
+        if (st.classroom) {
+          const sr = splitRoomSub(st.classroom);
+          if (sr.sub && sr.room !== st.classroom) {
+            st.classroom = sr.room;
+            if (!String(st.subgroup || '').trim()) st.subgroup = sr.sub;
+            ch = true;
+          }
+        }
+        if (!String(st.lastName || '').trim()) {
+          const fn = String(st.firstName || '').trim();
+          if (/\s/.test(fn)) {
+            const sp = splitThaiFullName(fn);
+            if (sp.lastName) { if (!st.prefix) st.prefix = sp.prefix; st.firstName = sp.firstName; st.lastName = sp.lastName; ch = true; }
+          } else if (st.classroom && !looksLikeRoom(st.classroom) && !/\d/.test(st.classroom)) {
+            // นามสกุลถูกอ่านผิดไปอยู่ช่องห้องเรียน
+            st.lastName = st.classroom;
+            if (st.gradeLevel === st.classroom) st.gradeLevel = '';
+            st.classroom = '';
+            ch = true;
+          }
+        }
+        if (ch) changed.push(st);
+      });
+      if (changed.length) { try { dbPutMany('students', changed); } catch (e) {} }
+    }
+
     function readSpreadsheetFile(file) {
       return new Promise((resolve, reject) => {
         const isCSV = file.name.toLowerCase().endsWith('.csv') || file.type.includes('csv') || file.type.includes('text');
@@ -958,6 +1000,7 @@
           position: u.position === 'สภานักเรียน / ผู้ตรวจ' ? 'สภานักเรียน' : u.position
         }));
         state.students = dataMap.students || [];
+        repairStudentData(state.students);
         state.lateRecords = dataMap.lateRecords || [];
         state.bottleRules = dataMap.bottleRules || [];
         state.bottleSubmissions = dataMap.bottleSubmissions || [];
@@ -1143,7 +1186,7 @@
     function getAllRoomLabels() {
       const set = new Set();
       state.classrooms.filter(c => c.isActive !== false).forEach(c => {
-        const label = c.subgroup ? `${c.name} (${c.subgroup})` : c.name;
+        const label = splitRoomSub(c.name).room;
         if (label) set.add(label);
       });
       state.students.filter(s => s.status !== 'INACTIVE').forEach(s => {
@@ -1163,9 +1206,19 @@
           byRoom.get(room).push(s);
         });
       const seatMap = new Map();
-      byRoom.forEach(list => {
-        list.sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
-        list.forEach((st, idx) => seatMap.set(st.id, idx + 1));
+      byRoom.forEach((list, room) => {
+        list.sort((a, b) => compareSub(a, b) || compareByCode(a, b));
+        if (getRoomSeatMode(room) === 'RESTART') {
+          const counters = new Map();
+          list.forEach(st => {
+            const k = getSubgroup(st);
+            const n = (counters.get(k) || 0) + 1;
+            counters.set(k, n);
+            seatMap.set(st.id, n);
+          });
+        } else {
+          list.forEach((st, idx) => seatMap.set(st.id, idx + 1));
+        }
       });
       return seatMap;
     }
@@ -1250,9 +1303,54 @@
       };
     }
 
+    // แยก "ม.5/7 (กีฬา)" -> ห้อง "ม.5/7" + กลุ่มย่อย "กีฬา"
+    function splitRoomSub(raw) {
+      const t = String(raw || '').trim();
+      const m = t.match(/^(.+?)\s*[\(（]\s*(.+?)\s*[\)）]\s*$/);
+      return m ? { room: m[1].trim(), sub: m[2].trim() } : { room: t, sub: '' };
+    }
+    function looksLikeRoom(v) {
+      return /(^|\s)ม\.?\s*\d|\d+\s*\/\s*\d+|ปวช|ปวส|(^|\s)ป\.?\s*\d/.test(String(v || ''));
+    }
+    // ห้องเรียน (ไม่รวมกลุ่มย่อย) ใช้เป็นตัวจัดกลุ่ม/กรอง
     function getRoomLabel(st) {
-      const base = st.classroom || `${st.gradeLevel || ''}`.trim() || '-';
-      return st.subgroup ? `${base} (${st.subgroup})` : base;
+      return splitRoomSub(st.classroom).room || `${st.gradeLevel || ''}`.trim() || '-';
+    }
+    function getSubgroup(st) {
+      return String(st.subgroup || '').trim() || splitRoomSub(st.classroom).sub;
+    }
+    // ข้อความสำหรับแสดงผล เช่น "ม.5/7 (กีฬา)"
+    function getRoomDisplay(st) {
+      const base = getRoomLabel(st), sub = getSubgroup(st);
+      return sub ? `${base} (${sub})` : base;
+    }
+    function compareSub(a, b) {
+      const x = getSubgroup(a), y = getSubgroup(b);
+      if (x === y) return 0;
+      if (!x) return -1;
+      if (!y) return 1;
+      return x.localeCompare(y, 'th', { numeric: true });
+    }
+    function compareByCode(a, b) {
+      return String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true });
+    }
+    // รูปแบบการรันเลขที่ของห้อง: CONTINUE = ต่อเนื่องทั้งห้อง, RESTART = เริ่ม 1 ใหม่ทุกกลุ่มย่อย
+    function getRoomSeatMode(room) {
+      const c = state.classrooms.find(x => x.isActive !== false && x.seatMode && splitRoomSub(x.name).room === room);
+      return c && c.seatMode === 'RESTART' ? 'RESTART' : 'CONTINUE';
+    }
+    async function setRoomSeatMode(room, mode) {
+      mode = mode === 'RESTART' ? 'RESTART' : 'CONTINUE';
+      let recs = state.classrooms.filter(x => x.isActive !== false && splitRoomSub(x.name).room === room);
+      if (recs.length === 0) {
+        const rec = { id: uid('cls'), gradeLevel: room.split('/')[0], roomNumber: room.split('/')[1] || '', name: room, subgroup: '', isActive: true, sortOrder: 999 };
+        state.classrooms.push(rec);
+        recs = [rec];
+      }
+      recs.forEach(r => { r.seatMode = mode; });
+      renderCurrentPagePreserveScroll();
+      showToast(mode === 'RESTART' ? `ห้อง ${room}: เริ่มเลขที่ 1 ใหม่ในแต่ละกลุ่มย่อย` : `ห้อง ${room}: รันเลขที่ต่อเนื่องทั้งห้อง`);
+      await dbPutMany('classrooms', recs);
     }
 
     async function addAuditLog(actionType, entityType, entityId, summary, beforeData = null, afterData = null) {
@@ -1381,7 +1479,7 @@
             id: `risk_${st.id}_${stats.lateCount}_${stats.remainingBottles}`,
             type: 'URGENT',
             title: `มาสายสะสม ${stats.lateCount} ครั้ง (ค้าง ${reqShort(stats.remainingTrash, stats.remainingBottles)})`,
-            message: `${fullName} • ห้อง ${getRoomLabel(st)}`,
+            message: `${fullName} • ห้อง ${getRoomDisplay(st)}`,
             time: stats.latestLate?.recordedAt || '',
             studentId: st.id
           });
@@ -1955,7 +2053,7 @@
                   <div onclick="openStudentProfileModal('${x.st.id}')" class="p-4 active:bg-slate-50 flex items-center justify-between gap-3">
                     <div class="min-w-0">
                       <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div>
-                      <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(getRoomLabel(x.st))} • มาสาย <b class="text-brand-700">${x.lateCount}</b> ครั้ง • เกณฑ์ ${reqShort(x.requiredTrash, x.requiredBottles)}</div>
+                      <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(getRoomDisplay(x.st))} • มาสาย <b class="text-brand-700">${x.lateCount}</b> ครั้ง • เกณฑ์ ${reqShort(x.requiredTrash, x.requiredBottles)}</div>
                     </div>
                     <span class="px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${x.remainingBottles > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">${x.remainingBottles > 0 ? 'ค้าง ' + x.remainingTrash + ' ชิ้น/' + x.remainingBottles + ' ขวด' : 'ครบ'}</span>
                   </div>
@@ -1970,7 +2068,7 @@
                     ${followUpList.map(x => `
                       <tr class="hover:bg-slate-50/80 cursor-pointer" onclick="openStudentProfileModal('${x.st.id}')">
                         <td class="px-5 py-3"><div class="font-bold text-slate-900">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(x.st.studentCode)}</div></td>
-                        <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(getRoomLabel(x.st))}</td>
+                        <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(getRoomDisplay(x.st))}</td>
                         <td class="px-4 py-3 text-center font-bold text-brand-700">${x.lateCount} ครั้ง</td>
                         <td class="px-4 py-3 text-center font-semibold text-slate-700 text-xs">${reqShort(x.requiredTrash, x.requiredBottles)}</td>
                         <td class="px-4 py-3 text-center font-semibold text-emerald-700 text-xs">${subShort(x.submittedTrash, x.submittedBottles)}</td>
@@ -2193,6 +2291,7 @@
         )
         .sort((a, b) =>
           getRoomLabel(a).localeCompare(getRoomLabel(b), 'th', { numeric: true }) ||
+          compareSub(a, b) ||
           String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true })
         )
         .slice(0, state.checkinRoomFilter ? 60 : 8);
@@ -2218,7 +2317,7 @@
               <div class="min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="text-sm font-extrabold text-slate-900">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</span>
-                  <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">${escapeHtml(getRoomLabel(st))}</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">${escapeHtml(getRoomDisplay(st))}</span>
                 </div>
                 <div class="text-[11px] text-slate-500 mt-1 flex items-center gap-2.5 flex-wrap">
                   <span>รหัส <b>${escapeHtml(st.studentCode)}</b></span>
@@ -2248,9 +2347,11 @@
         return;
       }
       const ayId = getCurrentAY().id;
+      const seatMapRoom = getStudentSeatNumberMap();
       const roomStudents = state.students
         .filter(s => s.status !== 'INACTIVE' && getRoomLabel(s) === state.checkinSelectedRoom)
-        .sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
+        .sort((a, b) => compareSub(a, b) || compareByCode(a, b));
+      const multiSub = new Set(roomStudents.map(s => getSubgroup(s))).size > 1;
       const recordedSet = new Set(dateRecords.map(r => r.studentId));
       const checkedCount = roomStudents.filter(s => recordedSet.has(s.id)).length;
 
@@ -2269,10 +2370,14 @@
           ${roomStudents.length === 0 ? `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200/80 text-xs text-slate-400">ยังไม่มีรายชื่อนักเรียนในห้อง ${escapeHtml(state.checkinSelectedRoom)}</div>` : `
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               ${roomStudents.map((st, idx) => {
-                const seatNo = idx + 1;
+                const seatNo = seatMapRoom.get(st.id) || (idx + 1);
                 const already = recordedSet.has(st.id);
                 const stats = getStudentStats(st.id, ayId);
-                return `
+                const curSub = getSubgroup(st);
+                const prevSub = idx > 0 ? getSubgroup(roomStudents[idx - 1]) : null;
+                const subHeader = (multiSub && (idx === 0 || curSub !== prevSub))
+                  ? `<div class="sm:col-span-2 pt-1.5 px-1 text-xs font-extrabold text-brand-800 flex items-center gap-2"><span class="px-2.5 py-1 rounded-full bg-brand-50 border border-brand-100">${escapeHtml(curSub || 'ปกติ')}</span><span class="text-[11px] font-semibold text-slate-400">${roomStudents.filter(x => getSubgroup(x) === curSub).length} คน</span></div>` : '';
+                return subHeader + `
                   <button type="button" onclick="openGateConfirmModal('${st.id}')" class="p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition active:scale-[0.99] ${
                     already ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-slate-200/80 hover:border-brand-400'
                   }">
@@ -2320,7 +2425,7 @@
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
             <div>
               <div class="text-base font-extrabold text-slate-900">เลขที่ ${seatNo} • ${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
-              <div class="text-xs text-slate-600 mt-0.5">รหัส <b>${escapeHtml(st.studentCode)}</b> • ห้อง <b>${escapeHtml(getRoomLabel(st))}</b></div>
+              <div class="text-xs text-slate-600 mt-0.5">รหัส <b>${escapeHtml(st.studentCode)}</b> • ห้อง <b>${escapeHtml(getRoomDisplay(st))}</b></div>
             </div>
             <button type="button" onclick="closeModal(); openStudentProfileModal('${st.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">ดูประวัติ</button>
           </div>
@@ -2945,7 +3050,7 @@
                     <div class="flex items-start justify-between gap-2">
                       <div class="min-w-0" onclick="openStudentProfileModal('${x.st.id}')">
                         <div class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div>
-                        <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(getRoomLabel(x.st))} • รหัส ${escapeHtml(x.st.studentCode)} • มาสาย ${x.lateCount} ครั้ง</div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(getRoomDisplay(x.st))} • รหัส ${escapeHtml(x.st.studentCode)} • มาสาย ${x.lateCount} ครั้ง</div>
                       </div>
                       <span class="px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 ${badgeCls}">${x.bottleStatusLabel}</span>
                     </div>
@@ -2972,7 +3077,7 @@
                     return `
                       <tr class="hover:bg-slate-50/70">
                         <td class="px-5 py-3.5 cursor-pointer" onclick="openStudentProfileModal('${x.st.id}')"><div class="font-bold text-slate-900">${escapeHtml(x.st.prefix || '')}${escapeHtml(x.st.firstName)} ${escapeHtml(x.st.lastName)}</div><div class="text-[11px] text-slate-400">${escapeHtml(x.st.studentCode)}</div></td>
-                        <td class="px-4 py-3.5 text-xs font-semibold text-slate-600">${escapeHtml(getRoomLabel(x.st))}</td>
+                        <td class="px-4 py-3.5 text-xs font-semibold text-slate-600">${escapeHtml(getRoomDisplay(x.st))}</td>
                         <td class="px-4 py-3.5 text-center font-bold text-brand-700">${x.lateCount}</td>
                         <td class="px-4 py-3.5 text-center font-bold text-slate-800 text-xs">${reqShort(x.requiredTrash, x.requiredBottles)}</td>
                         <td class="px-4 py-3.5 text-center font-bold text-emerald-700 text-xs">${subShort(x.submittedTrash, x.submittedBottles)}</td>
@@ -3013,7 +3118,7 @@
         <div class="space-y-4">
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
             <div class="text-sm font-extrabold text-slate-900">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
-            <div class="text-xs text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • ห้อง ${escapeHtml(getRoomLabel(st))} • มาสาย ${stats.lateCount} ครั้ง</div>
+            <div class="text-xs text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • ห้อง ${escapeHtml(getRoomDisplay(st))} • มาสาย ${stats.lateCount} ครั้ง</div>
             <div class="mt-2 text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">เกณฑ์: ${reqShort(stats.requiredTrash, stats.requiredBottles)} (เลือกอย่างใดอย่างหนึ่ง)</div>
             <div class="grid grid-cols-3 gap-2 mt-3 text-center">
               <div class="p-2 rounded-xl bg-white border border-slate-200/70"><div class="text-[10px] text-slate-400">ต้องเก็บ</div><div id="bs-req" class="text-base font-extrabold text-slate-800"></div></div>
@@ -3104,17 +3209,38 @@
        11. PAGE: CLASSROOM MANAGEMENT
     ===================================================================== */
     function renderClassroomsPage(container) {
-      const activeRooms = state.classrooms.filter(c => c.isActive !== false).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name, 'th', { numeric: true }));
+      const roomMap = new Map();
+      const touch = (name, grade, sort) => {
+        if (!name) return null;
+        if (!roomMap.has(name)) roomMap.set(name, { name, gradeLevel: grade || name.split('/')[0] || '-', sortOrder: sort || 999, records: [], subs: new Set() });
+        return roomMap.get(name);
+      };
+      state.classrooms.filter(c => c.isActive !== false).forEach(c => {
+        const sr = splitRoomSub(c.name);
+        const r = touch(sr.room, c.gradeLevel, c.sortOrder);
+        r.records.push(c);
+        const sub = String(c.subgroup || sr.sub || '').trim();
+        if (sub) r.subs.add(sub);
+      });
+      state.students.filter(st => st.status !== 'INACTIVE').forEach(st => {
+        const room = getRoomLabel(st);
+        if (room === '-') return;
+        const r = touch(room, st.gradeLevel);
+        const sub = getSubgroup(st);
+        if (sub) r.subs.add(sub);
+      });
+      const activeRooms = Array.from(roomMap.values()).sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || a.name.localeCompare(b.name, 'th', { numeric: true }));
       const grouped = {};
       activeRooms.forEach(r => { (grouped[r.gradeLevel] = grouped[r.gradeLevel] || []).push(r); });
       const gradeKeys = Object.keys(grouped).sort((a, b) => a.localeCompare(b, 'th', { numeric: true }));
+      const enc = v => encodeURIComponent(v);
 
       container.innerHTML = `
         <div class="space-y-5">
           <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h1 class="text-xl font-extrabold text-slate-900">ตั้งค่ารายชื่อห้องเรียน</h1>
-              <p class="text-xs text-slate-500">กำหนดจำนวนห้องในแต่ละระดับชั้นและกลุ่มย่อย เพื่อใช้ตอนนำเข้ารายชื่อนักเรียนและเช็กมาสาย (${activeRooms.length} ห้อง)</p>
+              <p class="text-xs text-slate-500">กำหนดห้องเรียน และแบ่งกลุ่มย่อยภายในห้องเดียวกันได้ (เช่น ม.5/7 มีกลุ่มปกติและกลุ่มกีฬา) พร้อมเลือกวิธีรันเลขที่ (${activeRooms.length} ห้อง)</p>
             </div>
             <button onclick="openAddSingleClassroomModal()" class="px-4 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 self-start sm:self-auto">
               <i data-lucide="plus" class="w-4 h-4"></i><span>เพิ่มห้อง / กลุ่มย่อย</span>
@@ -3149,19 +3275,39 @@
                   <div class="flex items-center justify-between mb-3">
                     <h3 class="text-sm font-extrabold text-slate-900">ระดับชั้น ${escapeHtml(g)} <span class="text-xs font-medium text-slate-400">(${grouped[g].length} ห้อง)</span></h3>
                   </div>
-                  <div class="flex flex-wrap gap-2">
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     ${grouped[g].map(r => {
-                      const label = r.subgroup ? `${r.name} (${r.subgroup})` : r.name;
-                      const stCount = state.students.filter(s => s.status !== 'INACTIVE' && getRoomLabel(s) === label).length;
+                      const roomStudents = state.students.filter(st => st.status !== 'INACTIVE' && getRoomLabel(st) === r.name);
+                      const subs = Array.from(r.subs).sort((x, y) => x.localeCompare(y, 'th', { numeric: true }));
+                      const mode = getRoomSeatMode(r.name);
+                      const plainCount = roomStudents.filter(st => !getSubgroup(st)).length;
                       return `
-                        <div class="px-3.5 py-2 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center gap-2.5">
-                          <div>
-                            <div class="text-xs font-extrabold text-slate-800">${escapeHtml(label)}</div>
-                            <div class="text-[10px] text-slate-400">${stCount} คน</div>
+                        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                          <div class="flex items-start justify-between gap-2">
+                            <div>
+                              <div class="text-sm font-extrabold text-slate-900">${escapeHtml(r.name)}</div>
+                              <div class="text-[11px] text-slate-400">${roomStudents.length} คน${subs.length ? ` • ${subs.length} กลุ่มย่อย` : ''}</div>
+                            </div>
+                            ${r.records.length ? `<button onclick="deleteRoomAll(decodeURIComponent('${enc(r.name)}'))" title="ลบห้องนี้ (ทั้งห้องและกลุ่มย่อย)" class="w-7 h-7 rounded-lg hover:bg-red-100 text-slate-400 hover:text-red-600 flex items-center justify-center transition shrink-0"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>` : ''}
                           </div>
-                          <button onclick="deleteClassroom('${r.id}')" title="ลบห้องนี้" class="w-6 h-6 rounded-lg hover:bg-red-100 text-slate-400 hover:text-red-600 flex items-center justify-center transition">
-                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
-                          </button>
+                          ${subs.length ? `
+                            <div class="flex flex-wrap gap-1.5">
+                              ${plainCount > 0 ? `<span class="px-2.5 py-1 rounded-full bg-white border border-slate-200 text-[11px] font-bold text-slate-600">ปกติ • ${plainCount} คน</span>` : ''}
+                              ${subs.map(sub => {
+                                const cnt = roomStudents.filter(st => getSubgroup(st) === sub).length;
+                                const rec = r.records.find(x => String(x.subgroup || splitRoomSub(x.name).sub || '').trim() === sub);
+                                return `<span class="pl-2.5 pr-1 py-1 rounded-full bg-brand-50 border border-brand-100 text-[11px] font-bold text-brand-800 flex items-center gap-1">${escapeHtml(sub)} • ${cnt} คน${rec ? `<button onclick="deleteClassroom('${rec.id}')" title="ลบกลุ่มย่อยนี้" class="w-4 h-4 rounded-full hover:bg-brand-100 flex items-center justify-center"><i data-lucide="x" class="w-3 h-3"></i></button>` : ''}</span>`;
+                              }).join('')}
+                            </div>
+                            <div>
+                              <label class="block text-[10px] font-bold text-slate-500 mb-1">การรันเลขที่</label>
+                              <select onchange="setRoomSeatMode(decodeURIComponent('${enc(r.name)}'), this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-700">
+                                <option value="CONTINUE" ${mode === 'CONTINUE' ? 'selected' : ''}>รันต่อเนื่องทั้งห้อง (1, 2, 3 ... ต่อกันทุกกลุ่ม)</option>
+                                <option value="RESTART" ${mode === 'RESTART' ? 'selected' : ''}>เริ่มเลข 1 ใหม่ในแต่ละกลุ่มย่อย</option>
+                              </select>
+                            </div>
+                          ` : ''}
+                          <button onclick="openAddSingleClassroomModal(decodeURIComponent('${enc(r.name)}'))" class="text-[11px] font-bold text-brand-700 hover:underline flex items-center gap-1"><i data-lucide="plus" class="w-3.5 h-3.5"></i> เพิ่มกลุ่มย่อยในห้องนี้</button>
                         </div>
                       `;
                     }).join('')}
@@ -3199,14 +3345,15 @@
       await addAuditLog('CREATE_CLASSROOMS', 'CLASSROOM', grade, `สร้างห้องเรียน ${grade} เพิ่ม ${toAdd.length} ห้อง`);
     }
 
-    function openAddSingleClassroomModal() {
+    function openAddSingleClassroomModal(prefill = '') {
+      const pf = splitRoomSub(prefill).room;
       openModal('เพิ่มห้องเรียน / กลุ่มย่อย', `
         <form onsubmit="saveSingleClassroom(event)" class="space-y-3.5">
           <div class="grid grid-cols-2 gap-3">
-            <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับชั้น *</label><input id="cls-grade" type="text" required placeholder="เช่น ม.3" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
-            <div><label class="block text-xs font-bold text-slate-700 mb-1">ชื่อห้องเรียน *</label><input id="cls-name" type="text" required placeholder="เช่น ม.3/1" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับชั้น *</label><input id="cls-grade" type="text" required placeholder="เช่น ม.3" value="${escapeHtml(pf ? pf.split('/')[0] : '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">ชื่อห้องเรียน *</label><input id="cls-name" type="text" required placeholder="เช่น ม.3/1" value="${escapeHtml(pf)}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           </div>
-          <div><label class="block text-xs font-bold text-slate-700 mb-1">กลุ่มย่อย (ไม่บังคับ)</label><input id="cls-sub" type="text" placeholder="เช่น กลุ่ม A หรือ กลุ่ม B" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">กลุ่มย่อย (ไม่บังคับ)</label><input id="cls-sub" type="text" placeholder="เช่น กีฬา (ห้องเดียวกัน แบ่งกลุ่มย่อยภายใน)" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           <div class="flex justify-end gap-2 pt-2">
             <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold">ยกเลิก</button>
             <button type="submit" class="px-5 py-2.5 rounded-xl bg-brand-700 text-white text-xs font-bold">บันทึกห้องเรียน</button>
@@ -3218,15 +3365,32 @@
     async function saveSingleClassroom(e) {
       e.preventDefault();
       const gradeLevel = document.getElementById('cls-grade').value.trim();
-      const name = document.getElementById('cls-name').value.trim();
-      const subgroup = document.getElementById('cls-sub').value.trim();
+      const rawName = document.getElementById('cls-name').value.trim();
+      const sr = splitRoomSub(rawName);
+      const name = sr.room;
+      const subgroup = document.getElementById('cls-sub').value.trim() || sr.sub;
       const roomNumber = name.split('/')[1] || '';
-      const obj = { id: uid('cls'), gradeLevel, roomNumber, name, subgroup, isActive: true, sortOrder: 999 };
+      if (state.classrooms.some(c => c.isActive !== false && splitRoomSub(c.name).room === name && String(c.subgroup || '').trim() === subgroup)) {
+        return showToast('มีห้อง/กลุ่มย่อยนี้อยู่แล้ว', 'info');
+      }
+      const obj = { id: uid('cls'), gradeLevel, roomNumber, name, subgroup, isActive: true, sortOrder: 999, seatMode: getRoomSeatMode(name) };
       state.classrooms.push(obj);
       closeModal();
       renderCurrentPagePreserveScroll();
       showToast(`เพิ่มห้อง ${subgroup ? `${name} (${subgroup})` : name} เรียบร้อยแล้ว`);
       await dbPut('classrooms', obj);
+    }
+
+    async function deleteRoomAll(roomName) {
+      const recs = state.classrooms.filter(x => splitRoomSub(x.name).room === roomName);
+      if (recs.length === 0) return;
+      const ok = await showConfirm({ title: 'ลบห้องเรียน', message: `ต้องการลบห้อง "${roomName}" พร้อมกลุ่มย่อยทั้งหมดออกจากรายการตั้งค่าหรือไม่? (รายชื่อนักเรียนไม่ถูกลบ)`, okText: 'ลบห้อง' });
+      if (!ok) return;
+      recs.forEach(r => { r.isActive = false; });
+      state.classrooms = state.classrooms.filter(x => !recs.includes(x));
+      renderCurrentPagePreserveScroll();
+      showToast('ลบห้องเรียนแล้ว');
+      await dbPutMany('classrooms', recs);
     }
 
     async function deleteClassroom(clsId) {
@@ -3295,6 +3459,7 @@
         .filter(s => !q || (s.studentCode || '').toLowerCase().includes(q) || (`${s.firstName} ${s.lastName}`).toLowerCase().includes(q) || getRoomLabel(s).toLowerCase().includes(q))
         .sort((a, b) =>
           getRoomLabel(a).localeCompare(getRoomLabel(b), 'th', { numeric: true }) ||
+          compareSub(a, b) ||
           String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true })
         );
 
@@ -3327,7 +3492,7 @@
                   <div class="min-w-0">
                     <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
                     <div class="text-[11px] text-slate-500 mt-0.5 flex items-center gap-1.5 flex-wrap">
-                      <span class="font-semibold text-slate-700">${escapeHtml(getRoomLabel(st))}</span>
+                      <span class="font-semibold text-slate-700">${escapeHtml(getRoomDisplay(st))}</span>
                       <span>• ${escapeHtml(st.studentCode)}</span>
                       ${stats.lateCount > 0 ? `<span class="text-brand-700 font-bold">• สาย ${stats.lateCount}</span>` : ''}
                       ${stats.remainingBottles > 0 ? `<span class="text-amber-700 font-bold">• ค้าง ${stats.remainingTrash} ชิ้น/${stats.remainingBottles} ขวด</span>` : ''}
@@ -3353,7 +3518,7 @@
                     <td class="px-4 py-3 text-center font-extrabold text-brand-700">${seatNo}</td>
                     <td class="px-4 py-3 font-mono text-xs font-bold text-slate-700">${escapeHtml(st.studentCode)}</td>
                     <td class="px-4 py-3 cursor-pointer" onclick="openStudentProfileModal('${st.id}')"><div class="font-bold text-slate-900 hover:text-brand-700">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div></td>
-                    <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(getRoomLabel(st))}</td>
+                    <td class="px-4 py-3 text-xs font-semibold text-slate-600">${escapeHtml(getRoomDisplay(st))}</td>
                     <td class="px-4 py-3 text-center font-bold ${stats.lateCount > 0 ? 'text-brand-700' : 'text-slate-400'}">${stats.lateCount}</td>
                     <td class="px-4 py-3 text-center font-bold text-xs ${stats.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${stats.remainingBottles > 0 ? stats.remainingTrash + ' ชิ้น / ' + stats.remainingBottles + ' ขวด' : '0'}</td>
                     <td class="px-5 py-3 text-right whitespace-nowrap">
@@ -3393,8 +3558,8 @@
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับชั้น *</label><input id="sf-grade" type="text" required placeholder="เช่น ม.1" value="${escapeHtml(st?.gradeLevel || '')}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
-            <div><label class="block text-xs font-bold text-slate-700 mb-1">ห้องเรียน *</label><input id="sf-room" list="sf-room-list" type="text" required placeholder="เช่น ม.1/1" value="${escapeHtml(st?.classroom || '')}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm" /><datalist id="sf-room-list">${rooms.map(r => `<option value="${escapeHtml(r)}"></option>`).join('')}</datalist></div>
-            <div><label class="block text-xs font-bold text-slate-700 mb-1">กลุ่มย่อย</label><input id="sf-sub" type="text" placeholder="เช่น กลุ่ม A" value="${escapeHtml(st?.subgroup || '')}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">ห้องเรียน *</label><input id="sf-room" list="sf-room-list" type="text" required placeholder="เช่น ม.1/1" value="${escapeHtml(st?.classroom || '')}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm" /><datalist id="sf-sub-list">${Array.from(new Set([...state.students.map(x => getSubgroup(x)), ...state.classrooms.map(c => c.subgroup || '')].filter(Boolean))).map(v => `<option value="${escapeHtml(v)}"></option>`).join('')}</datalist><datalist id="sf-room-list">${rooms.map(r => `<option value="${escapeHtml(r)}"></option>`).join('')}</datalist></div>
+            <div><label class="block text-xs font-bold text-slate-700 mb-1">กลุ่มย่อย</label><input id="sf-sub" list="sf-sub-list" type="text" placeholder="เช่น กีฬา (ว่าง = ปกติ)" value="${escapeHtml(st?.subgroup || '')}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           </div>
           <div><label class="block text-xs font-bold text-slate-700 mb-1">หมายเหตุ</label><input id="sf-notes" type="text" value="${escapeHtml(st?.notes || '')}" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           <div class="flex items-center justify-between pt-3 border-t border-slate-100">
@@ -3421,8 +3586,8 @@
         lastName: document.getElementById('sf-last').value.trim(),
         nickname: document.getElementById('sf-nick').value.trim(),
         gradeLevel: document.getElementById('sf-grade').value.trim(),
-        classroom: document.getElementById('sf-room').value.trim(),
-        subgroup: document.getElementById('sf-sub').value.trim(),
+        classroom: splitRoomSub(document.getElementById('sf-room').value).room,
+        subgroup: document.getElementById('sf-sub').value.trim() || splitRoomSub(document.getElementById('sf-room').value).sub,
         notes: document.getElementById('sf-notes').value.trim(),
         academicYearId: existing?.academicYearId || getCurrentAY().id,
         status: 'ACTIVE', createdAt: existing?.createdAt || getBangkokDateParts().iso, updatedAt: getBangkokDateParts().iso
@@ -3490,7 +3655,7 @@
       openModal('ประวัตินักเรียนรายบุคคล', `
         <div class="space-y-4">
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div><div class="text-base font-extrabold text-slate-900">เลขที่ ${seatNo} • ${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div><div class="text-xs text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • ห้อง ${escapeHtml(getRoomLabel(st))}</div></div>
+            <div><div class="text-base font-extrabold text-slate-900">เลขที่ ${seatNo} • ${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div><div class="text-xs text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • ห้อง ${escapeHtml(getRoomDisplay(st))}</div></div>
             <div class="flex items-center gap-2">
               <button onclick="closeModal(); openBottleSubmitModal('${st.id}')" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ ส่งขยะ/ขวด</button>
               <button onclick="closeModal(); openGateConfirmModal('${st.id}')" class="px-3 py-2 rounded-xl bg-brand-700 text-white text-xs font-bold">+ มาสาย</button>
@@ -3537,6 +3702,10 @@
             <div>
               <label class="block text-xs font-bold text-slate-700 mb-1">หรือพิมพ์ชื่อห้องเอง / กลุ่มย่อย</label>
               <input id="imp-override-room-custom" type="text" placeholder="เช่น ม.4/1 (เว้นว่างถ้าเลือกด้านซ้าย)" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-xs font-bold text-slate-700 mb-1">กลุ่มย่อยในห้อง (ใส่ให้ทั้งชุดที่นำเข้า — เว้นว่างถ้าเป็นกลุ่มปกติ)</label>
+              <input id="imp-override-sub" type="text" placeholder="เช่น กีฬา" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs" />
             </div>
           </div>
 
@@ -3664,6 +3833,7 @@
       const selectRoom = document.getElementById('imp-override-room').value.trim();
       const customRoom = document.getElementById('imp-override-room-custom').value.trim();
       const overrideRoom = customRoom || selectRoom;
+      const overrideSub = (document.getElementById('imp-override-sub')?.value || '').trim();
 
       let printedInfo = '';
       let printedErrors = [];
@@ -3696,12 +3866,12 @@
           startIdx = 1;
           colMap = {};
           trimmedRows[0].forEach((h, i) => {
-            const hl = h.toLowerCase();
+            const hl = String(h).toLowerCase().replace(/\s+/g, '');
             if (hl.includes('รหัส') || hl.includes('เลขประจำตัว') || hl.includes('code')) colMap.code = i;
             else if (hl.includes('คำนำหน้า') || hl.includes('prefix')) colMap.prefix = i;
-            else if (hl.includes('ชื่อ-สกุล') || hl.includes('ชื่อ-นามสกุล') || hl.includes('fullname')) colMap.fullName = i;
+            else if (hl.includes('ชื่อ-สกุล') || hl.includes('ชื่อ-นามสกุล') || hl.includes('ชื่อสกุล') || hl.includes('ชื่อนามสกุล') || hl.includes('fullname')) colMap.fullName = i;
             else if (hl === 'ชื่อ' || hl.includes('first')) colMap.firstName = i;
-            else if (hl.includes('นามสกุล') || hl.includes('last')) colMap.lastName = i;
+            else if (hl.includes('นามสกุล') || hl === 'สกุล' || hl.includes('last') || hl.includes('surname')) colMap.lastName = i;
             else if (hl.includes('หมายเหตุ') || hl.includes('note')) colMap.notes = i;
             else if (hl.includes('ระดับชั้น') || hl === 'ชั้น' || hl.includes('grade')) colMap.grade = i;
             else if (hl.includes('ห้อง') || hl.includes('room')) colMap.room = i;
@@ -3760,20 +3930,30 @@
           prefix = sp.prefix; firstName = sp.firstName; lastName = sp.lastName;
         } else {
           code = r[0] || '';
-          if (r.length >= 5 && ['นาย', 'นางสาว', 'เด็กชาย', 'เด็กหญิง', 'ด.ช.', 'ด.ญ.', 'น.ส.'].includes(r[1])) {
-            prefix = r[1]; firstName = r[2] || ''; lastName = r[3] || '';
-            classroom = overrideRoom || r[4] || '';
-          } else if (r.length >= 4 && !r[1].includes(' ') && !r[2].includes('/')) {
-            const sp = splitThaiFullName(r[1]);
-            prefix = sp.prefix; firstName = sp.firstName; lastName = r[2] || '';
-            classroom = overrideRoom || r[3] || '';
+          const rest = r.slice(1).map(v => String(v ?? '').trim());
+          const PFX = ['นาย', 'นางสาว', 'นาง', 'เด็กชาย', 'เด็กหญิง', 'ด.ช.', 'ด.ญ.', 'น.ส.'];
+          if (PFX.includes(rest[0]) && rest.length >= 3) {
+            // รหัส | คำนำหน้า | ชื่อ | นามสกุล | (ห้อง)
+            prefix = rest[0]; firstName = rest[1] || '';
+            if (rest.length === 3 && looksLikeRoom(rest[2])) { lastName = ''; classroom = overrideRoom || rest[2]; }
+            else { lastName = rest[2] || ''; classroom = overrideRoom || rest[3] || ''; }
           } else {
-            const sp = splitThaiFullName(r[1] || '');
+            // รหัส | ชื่อ(+สกุล) | (นามสกุล) | (ห้อง)
+            const sp = splitThaiFullName(rest[0] || '');
             prefix = sp.prefix; firstName = sp.firstName; lastName = sp.lastName;
-            classroom = overrideRoom || r[2] || '';
+            let k = 1;
+            if (!lastName && rest[1] && !looksLikeRoom(rest[1])) { lastName = rest[1]; k = 2; }
+            classroom = overrideRoom || rest[k] || '';
           }
         }
 
+        { const nn = normalizeNameParts(prefix, firstName, lastName); prefix = nn.prefix; firstName = nn.firstName; lastName = nn.lastName; }
+        if (classroom) {
+          const sr = splitRoomSub(classroom);
+          classroom = sr.room;
+          if (!subgroup && sr.sub) subgroup = sr.sub;
+        }
+        if (overrideSub) subgroup = overrideSub;
         if (!gradeLevel && classroom) gradeLevel = classroom.split('/')[0].replace(/\s*\(.*\)/, '').trim();
         if (!code || !firstName) { errors.push(`แถวที่ ${i + 1}: ข้อมูลรหัสนักเรียนหรือชื่อไม่ครบ`); continue; }
         if (seenInFile.has(code)) { errors.push(`แถวที่ ${i + 1}: รหัส "${code}" ซ้ำในชุดข้อมูล`); continue; }
@@ -3908,7 +4088,7 @@
 
       targets.forEach(st => {
         st.classroom = classroom;
-        st.subgroup = subgroup;
+        if (subMatch) st.subgroup = subgroup;
         st.gradeLevel = gradeLevel;
         st.updatedAt = nowIso;
       });
@@ -4128,8 +4308,10 @@
     // ชื่อหัวข้อมาตรฐานของห้อง เช่น "ห้อง ม.1/1 | Sport Class" (ส่วนหลัง | คือกลุ่มย่อย หรือชื่อที่ตั้งเอง)
     function rosterDefaultTitle(label, students, plan) {
       const first = students[0] || {};
-      const base = (first.classroom || String(label).replace(/\s*\(.*\)\s*$/, '')).trim();
-      const tail = String(plan || '').trim() || (first.subgroup || '').trim();
+      const base = (first.classroom ? splitRoomSub(first.classroom).room : String(label).replace(/\s*\(.*\)\s*$/, '')).trim();
+      const subSet = new Set(students.map(x => getSubgroup(x)));
+      const onlySub = subSet.size === 1 ? Array.from(subSet)[0] : '';
+      const tail = String(plan || '').trim() || onlySub;
       return tail ? `ห้อง ${base} | ${tail}` : `ห้อง ${base}`;
     }
     function safeFileName(name) {
@@ -4188,7 +4370,7 @@
       const meta = getRosterMeta();
       const rooms = getRosterRoomLabels().map(label => {
         const students = state.students.filter(s => s.status !== 'INACTIVE' && getRoomLabel(s) === label && (!grade || s.gradeLevel === grade))
-          .sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
+          .sort((a, b) => compareSub(a, b) || compareByCode(a, b));
         return { label, title: (meta[label] && meta[label].title) || rosterDefaultTitle(label, students, meta[label] && meta[label].plan), students };
       }).filter(r => r.students.length > 0);
       return { rooms, opts: readRosterOptions() };
@@ -4202,6 +4384,7 @@
       const logo = opts.showLogo
         ? `<img src="${escapeHtml(state.settings.logoUrl || DEFAULT_LOGO_URL)}" crossorigin="anonymous" onerror="this.style.display='none'" style="width:56px;height:56px;object-fit:contain;flex:none;" />` : '';
       const blank = opts.blankCols;
+      const rosterSeatMap = getStudentSeatNumberMap();
       const th = 'border:1px solid #f87171;background:#b91c1c;color:#ffffff;font-weight:700;padding:6px 4px;';
       const pages = [];
       rooms.forEach(rm => {
@@ -4231,13 +4414,20 @@
               ${'<th style="' + th + '"></th>'.repeat(blank)}
             </tr></thead>
             <tbody>
-              ${pg.chunk.map((st, i) => `
+              ${pg.chunk.map((st, i) => {
+                const gi = pg.ci * opts.perPage + i;
+                const multi = new Set(pg.rm.students.map(x => getSubgroup(x))).size > 1;
+                const cs = getSubgroup(st), ps = gi > 0 ? getSubgroup(pg.rm.students[gi - 1]) : null;
+                const subRow = (multi && (gi === 0 || cs !== ps) && (i === 0 || cs !== getSubgroup(pg.chunk[i - 1])))
+                  ? `<tr style="height:24px;"><td colspan="${3 + blank}" style="border:1px solid #fecaca;background:#fee2e2;color:#991b1b;font-weight:700;text-align:left;padding-left:10px;">${escapeHtml(cs || 'ปกติ')}</td></tr>` : '';
+                return subRow + `
                 <tr style="height:26px;background:${i % 2 === 1 ? '#fff5f5' : '#ffffff'};">
-                  <td style="border:1px solid #e2e8f0;text-align:center;color:#64748b;">${pg.ci * opts.perPage + i + 1}</td>
+                  <td style="border:1px solid #e2e8f0;text-align:center;color:#64748b;">${rosterSeatMap.get(st.id) || gi + 1}</td>
                   <td style="border:1px solid #e2e8f0;text-align:center;color:#334155;font-weight:600;">${escapeHtml(String(st.studentCode))}</td>
                   <td style="border:1px solid #e2e8f0;text-align:left;padding-left:10px;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(rosterFullName(st))}</td>
                   ${'<td style="border:1px solid #e2e8f0;"></td>'.repeat(blank)}
-                </tr>`).join('')}
+                </tr>`;
+              }).join('')}
             </tbody>
           </table>
           ${pg.ci === pg.total - 1 ? `<div style="margin-top:8px;text-align:right;font-size:11px;color:#64748b;">รวมทั้งหมด ${pg.rm.students.length} คน</div>` : ''}
@@ -4256,7 +4446,7 @@
           [rm.title], [school],
           [`${opts.subtitle}  •  พิมพ์เมื่อ: ${today}  •  ทั้งหมด ${rm.students.length} คน`], [],
           ['เลขที่', 'เลขประจำตัวนักเรียน', 'ชื่อ - สกุล', ...Array(blank).fill('')],
-          ...rm.students.map((st, i) => [i + 1, String(st.studentCode), rosterFullName(st), ...Array(blank).fill('')])
+          ...rm.students.map((st, i) => [getStudentSeatNumberMap().get(st.id) || i + 1, String(st.studentCode), rosterFullName(st) + (getSubgroup(st) && new Set(rm.students.map(x => getSubgroup(x))).size > 1 ? ` (${getSubgroup(st)})` : ''), ...Array(blank).fill('')])
         ];
         const ws = XLSX.utils.aoa_to_sheet(aoa);
         ws['!cols'] = [{ wch: 8 }, { wch: 22 }, { wch: 36 }, ...Array(blank).fill({ wch: 10 })];
@@ -4365,7 +4555,7 @@
         title = 'รายงานประวัติการมาสาย';
         headers = ['วันที่', 'เวลา', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ห้องเรียน', 'ครั้งที่', 'สภานักเรียน', 'หมายเหตุ'];
         rows = state.lateRecords.filter(r => r.status === 'ACTIVE' && r.academicYearId === ay.id)
-          .filter(r => !grade || r.gradeLevel === grade).filter(r => !room || (r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom) === room)
+          .filter(r => !grade || r.gradeLevel === grade).filter(r => !room || splitRoomSub(r.classroom).room === room)
           .filter(r => !from || r.lateDate >= from).filter(r => !to || r.lateDate <= to)
           .sort((a, b) => (b.lateDate + b.lateTime).localeCompare(a.lateDate + a.lateTime))
           .map(r => [formatThaiDate(r.lateDate), r.lateTime, String(r.studentCode), r.studentName, r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom, r.cumulativeCountSnapshot, r.recordedByName, r.notes || '-']);
@@ -4376,7 +4566,7 @@
         rows = state.students.filter(s => s.status !== 'INACTIVE').filter(s => !grade || s.gradeLevel === grade).filter(s => !room || getRoomLabel(s) === room)
           .map(st => ({ st, seatNo: seatMap.get(st.id) || '-', ...getStudentStats(st.id, ay.id) })).filter(x => type === 'pending_bottles' ? x.remainingBottles > 0 : x.lateCount > 0)
           .sort((a, b) => getRoomLabel(a.st).localeCompare(getRoomLabel(b.st), 'th', { numeric: true }) || String(a.st.studentCode || '').localeCompare(String(b.st.studentCode || ''), undefined, { numeric: true }))
-          .map(x => [x.seatNo, String(x.st.studentCode), `${x.st.prefix || ''}${x.st.firstName} ${x.st.lastName}`, getRoomLabel(x.st), x.lateCount, `${x.requiredTrash} ชิ้น หรือ ${x.requiredBottles} ขวด`, `${x.submittedTrash} ชิ้น + ${x.submittedBottles} ขวด`, x.remainingBottles > 0 ? `${x.remainingTrash} ชิ้น หรือ ${x.remainingBottles} ขวด` : 'ครบ', x.bottleStatusLabel]);
+          .map(x => [x.seatNo, String(x.st.studentCode), `${x.st.prefix || ''}${x.st.firstName} ${x.st.lastName}`, getRoomDisplay(x.st), x.lateCount, `${x.requiredTrash} ชิ้น หรือ ${x.requiredBottles} ขวด`, `${x.submittedTrash} ชิ้น + ${x.submittedBottles} ขวด`, x.remainingBottles > 0 ? `${x.remainingTrash} ชิ้น หรือ ${x.remainingBottles} ขวด` : 'ครบ', x.bottleStatusLabel]);
       }
       return { title, headers, rows, type, grade, room, from, to, ay, roster: rosterData };
     }
@@ -4434,22 +4624,24 @@
             <th rowspan="2" style="border:1px solid #f87171;padding:7px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:74px;">รหัส</th>
             <th rowspan="2" style="border:1px solid #f87171;padding:7px 10px;background:#b91c1c;color:#ffffff;text-align:left;font-weight:700;">ชื่อ - นามสกุล</th>
             <th rowspan="2" style="border:1px solid #f87171;padding:7px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:78px;">ห้องเรียน</th>
-            <th colspan="4" style="border:1px solid #f87171;padding:6px 8px;background:#991b1b;color:#ffffff;text-align:center;font-weight:700;">รายละเอียดการมาสายและเครดิตขวด</th>
+            <th colspan="4" style="border:1px solid #f87171;padding:6px 8px;background:#991b1b;color:#ffffff;text-align:center;font-weight:700;">รายละเอียดการมาสายและการเก็บขยะ/ขวด</th>
             <th rowspan="2" style="border:1px solid #f87171;padding:7px 8px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:96px;">สถานะ</th>
           </tr>
           <tr>
             <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:70px;">มาสาย (ครั้ง)</th>
-            <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:66px;">ต้องเก็บ</th>
-            <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:66px;">ส่งแล้ว</th>
-            <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:66px;">คงเหลือ</th>
+            <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:110px;">ต้องเก็บ</th>
+            <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:110px;">เก็บแล้ว</th>
+            <th style="border:1px solid #f87171;padding:6px;background:#b91c1c;color:#ffffff;text-align:center;font-weight:700;width:110px;">คงเหลือ</th>
           </tr>
         `;
         tableBodyHTML = rows.map((r, idx) => {
           const bg = idx % 2 === 1 ? '#fff5f5' : '#ffffff';
-          const subQty = Number(r[6] || 0);
-          const remQty = Number(r[7] || 0);
+          const subText = String(r[6] ?? '');
+          const hasSub = !/^ขยะ 0|^0 ชิ้น \+ 0 ขวด/.test(subText) && subText !== '0 ชิ้น + 0 ขวด';
+          const remText = String(r[7] ?? '');
+          const remDone = remText === 'ครบ' || remText === '0';
           const statusText = String(r[8] || '-');
-          const statusColor = statusText === 'ส่งครบแล้ว' ? '#15803d' : statusText === 'ส่งบางส่วน' ? '#1d4ed8' : '#b45309';
+          const statusColor = statusText === 'เก็บครบแล้ว' ? '#15803d' : statusText === 'เก็บบางส่วน' ? '#1d4ed8' : '#b45309';
           return `
             <tr style="background:${bg};page-break-inside:avoid;">
               <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#64748b;">${idx + 1}</td>
@@ -4459,8 +4651,8 @@
               <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:center;color:#334155;font-weight:600;">${escapeHtml(r[3])}</td>
               <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#b91c1c;font-weight:700;">${escapeHtml(r[4])}</td>
               <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:#0f172a;font-weight:700;">${escapeHtml(r[5])}</td>
-              <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:${subQty > 0 ? '#15803d' : '#94a3b8'};font-weight:700;">${subQty > 0 ? '+' + subQty : '0'}</td>
-              <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:${remQty > 0 ? '#dc2626' : '#15803d'};font-weight:700;">${remQty}</td>
+              <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:${hasSub ? '#15803d' : '#94a3b8'};font-weight:700;">${escapeHtml(subText)}</td>
+              <td style="border:1px solid #e2e8f0;padding:6px;text-align:center;color:${remDone ? '#15803d' : '#dc2626'};font-weight:700;">${escapeHtml(remText)}</td>
               <td style="border:1px solid #e2e8f0;padding:6px 8px;text-align:center;color:${statusColor};font-weight:700;">${escapeHtml(statusText)}</td>
             </tr>
           `;
@@ -5222,7 +5414,7 @@
                 <button type="button" onclick="qrPortalSelectedStudentId=''; renderStudentQRPortal();" class="text-xs font-bold text-slate-500 hover:text-brand-700 flex items-center gap-1">
                   <i data-lucide="arrow-left" class="w-4 h-4"></i> เปลี่ยนชื่อนักเรียน
                 </button>
-                <span class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">${escapeHtml(getRoomLabel(st))}</span>
+                <span class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-bold">${escapeHtml(getRoomDisplay(st))}</span>
               </div>
 
               <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80">
@@ -5279,7 +5471,7 @@
               <div class="min-w-0">
                 <div class="text-[10px] font-bold text-brand-700">ใช้งานล่าสุด</div>
                 <div class="text-sm font-extrabold text-slate-900 truncate">${escapeHtml(lastStu.prefix || '')}${escapeHtml(lastStu.firstName)} ${escapeHtml(lastStu.lastName)}</div>
-                <div class="text-[11px] text-slate-500">รหัส ${escapeHtml(lastStu.studentCode)} • ${escapeHtml(getRoomLabel(lastStu))}</div>
+                <div class="text-[11px] text-slate-500">รหัส ${escapeHtml(lastStu.studentCode)} • ${escapeHtml(getRoomDisplay(lastStu))}</div>
               </div>
               <span class="px-3 py-1.5 rounded-xl bg-brand-700 text-white text-xs font-bold shrink-0">เลือก</span>
             </button>
@@ -5322,7 +5514,7 @@
           <button type="button" onclick="selectQRStudent('${st.id}')" class="w-full p-3.5 rounded-2xl border border-slate-200 hover:border-brand-400 text-left flex items-center justify-between gap-2 transition">
             <div class="min-w-0">
               <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
-              <div class="text-[11px] text-slate-500">รหัส ${escapeHtml(st.studentCode)} • ${escapeHtml(getRoomLabel(st))}</div>
+              <div class="text-[11px] text-slate-500">รหัส ${escapeHtml(st.studentCode)} • ${escapeHtml(getRoomDisplay(st))}</div>
             </div>
             <span class="px-2.5 py-1 rounded-full text-xs font-bold shrink-0 ${stats.remainingBottles > 0 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}">ค้าง ${stats.remainingBottles}</span>
           </button>
