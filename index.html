@@ -2256,39 +2256,34 @@
         const stats = getStudentStats(st.id, ayId);
         const seatNo = seatMap.get(st.id) || '-';
         const alreadyToday = recordedSet.has(st.id);
-        const nextBottles = calculateBottlesByRule(stats.lateCount + 1);
-        return `
-          <button type="button" onclick="openGateConfirmModal('${st.id}')" class="w-full p-3.5 rounded-2xl border text-left ${alreadyToday ? 'border-emerald-200 bg-emerald-50/40' : 'border-slate-200/80 hover:border-brand-400 bg-white'} flex items-center justify-between gap-3 transition active:scale-[0.99]">
-            <div class="flex items-center gap-3 min-w-0">
-              <div class="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
-                <span class="text-[8px] font-medium text-slate-400 leading-none">เลขที่</span>
-                <span class="leading-tight">${seatNo}</span>
-              </div>
-              <div class="min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="text-sm font-extrabold text-slate-900">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</span>
-                  <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold">${escapeHtml(getRoomLabel(st))}</span>
-                </div>
-                <div class="text-[11px] text-slate-500 mt-1 flex items-center gap-2.5 flex-wrap">
-                  <span>รหัส <b>${escapeHtml(st.studentCode)}</b></span>
-                  <span>• มาสายแล้ว <b class="text-brand-700">${stats.lateCount} ครั้ง</b></span>
-                  <span>• ค้าง <b class="${stats.remainingBottles > 0 ? 'text-amber-700' : 'text-emerald-700'}">${stats.remainingBottles} ขวด</b></span>
-                </div>
-              </div>
-            </div>
-            <div class="shrink-0 text-right">
-              ${alreadyToday
-                ? `<span class="px-2.5 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1"><i data-lucide="check" class="w-3.5 h-3.5"></i>บันทึกแล้ว</span>`
-                : `<div class="px-3 py-1.5 rounded-xl bg-brand-50 text-brand-800 border border-brand-200 text-center">
-                     <div class="text-[10px] font-semibold">รอบนี้รวม</div>
-                     <div class="text-sm font-extrabold leading-tight">${nextBottles} ขวด</div>
-                   </div>`
-              }
-            </div>
-          </button>
-        `;
+        return checkinStudentCardHTML(st, seatNo, alreadyToday, stats, { showRoom: true });
       }).join('');
       refreshIcons();
+    }
+
+    // การ์ดนักเรียนในหน้าบันทึกการมาสาย (ใช้ร่วมกันทั้งแท็บค้นหาและแท็บเลือกตามห้อง)
+    function checkinStudentCardHTML(st, seatNo, already, stats, opts = {}) {
+      const sub = st.subgroup ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 text-[10px] font-bold align-middle">${escapeHtml(st.subgroup)}</span>` : '';
+      const roomText = opts.showRoom ? `${escapeHtml(getBaseRoom(st))} • ` : '';
+      return `
+        <button type="button" onclick="openGateConfirmModal('${st.id}')" class="w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition active:scale-[0.99] ${already ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-slate-200/80 hover:border-brand-400'}">
+          <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl ${already ? 'bg-emerald-100 text-emerald-800' : 'bg-brand-50 text-brand-800'} font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
+              <span class="text-[8px] font-medium opacity-70 leading-none">เลขที่</span>
+              <span class="leading-tight">${seatNo}</span>
+            </div>
+            <div class="min-w-0">
+              <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}${sub}</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">${roomText}รหัส ${escapeHtml(st.studentCode)} • มาสาย ${stats.lateCount} ครั้ง • ค้าง ${stats.remainingBottles} ขวด</div>
+            </div>
+          </div>
+          <div class="shrink-0">
+            ${already
+              ? '<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">เช็กแล้ว</span>'
+              : '<span class="px-2.5 py-1 rounded-xl bg-brand-50 text-brand-700 text-xs font-bold">เช็กมาสาย</span>'}
+          </div>
+        </button>
+      `;
     }
 
     function renderCheckinClassroomTab(body, rooms, dateRecords) {
@@ -2322,28 +2317,7 @@
                 const seatNo = seatMapCi.get(st.id) || (idx + 1);
                 const already = recordedSet.has(st.id);
                 const stats = getStudentStats(st.id, ayId);
-                return `
-                  <button type="button" onclick="openGateConfirmModal('${st.id}')" class="p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition active:scale-[0.99] ${
-                    already ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-slate-200/80 hover:border-brand-400'
-                  }">
-                    <div class="flex items-center gap-3 min-w-0">
-                      <div class="w-9 h-9 rounded-xl ${already ? 'bg-emerald-100 text-emerald-800' : 'bg-brand-50 text-brand-800'} font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
-                        <span class="text-[8px] font-medium opacity-70 leading-none">เลขที่</span>
-                        <span class="leading-tight">${seatNo}</span>
-                      </div>
-                      <div class="min-w-0">
-                        <div class="text-sm font-bold text-slate-900 truncate">${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}${st.subgroup ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 text-[10px] font-bold align-middle">${escapeHtml(st.subgroup)}</span>` : ''}</div>
-                        <div class="text-[11px] text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • มาสาย ${stats.lateCount} ครั้ง • ค้าง ${stats.remainingBottles} ขวด</div>
-                      </div>
-                    </div>
-                    <div class="shrink-0">
-                      ${already
-                        ? '<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">บันทึกแล้ว</span>'
-                        : '<span class="px-2.5 py-1 rounded-xl bg-brand-50 text-brand-700 text-xs font-bold">บันทึกการมาสาย</span>'
-                      }
-                    </div>
-                  </button>
-                `;
+                return checkinStudentCardHTML(st, seatNo, already, stats);
               }).join('')}
             </div>
           `}
@@ -4158,8 +4132,9 @@
             </div>
             <div id="rep-roster-opts" class="hidden pt-3 border-t border-slate-100 space-y-3">
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div class="col-span-2"><label class="block text-xs font-bold text-slate-700 mb-1">คำนำหน้าบรรทัดโรงเรียน</label><input id="rep-roster-sub" type="text" value="รายชื่อนักเรียน" oninput="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white" /></div>
-                <div><label class="block text-xs font-bold text-slate-700 mb-1">คอลัมน์ว่าง (ช่อง)</label><input id="rep-roster-blank" type="number" min="0" max="8" value="5" oninput="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white" /></div>
+                <div class="col-span-2"><label class="block text-xs font-bold text-slate-700 mb-1">รูปแบบใบรายชื่อ</label><select id="rep-roster-layout" onchange="onRosterLayoutChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white"><option value="form">บัญชีรายชื่อ (ครูประจำชั้น เส้นประ ชาย/หญิง/รวม)</option><option value="modern">ตารางสวย (หัวข้อใหญ่)</option></select></div>
+                <div class="col-span-2"><label class="block text-xs font-bold text-slate-700 mb-1">คำนำหน้าบรรทัดโรงเรียน (เฉพาะแบบตารางสวย)</label><input id="rep-roster-sub" type="text" value="รายชื่อนักเรียน" oninput="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white" /></div>
+                <div><label class="block text-xs font-bold text-slate-700 mb-1">คอลัมน์ว่าง (ช่อง)</label><input id="rep-roster-blank" type="number" min="0" max="14" value="10" oninput="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white" /></div>
                 <div><label class="block text-xs font-bold text-slate-700 mb-1">แถวต่อหน้า</label><input id="rep-roster-perpage" type="number" min="5" max="60" value="40" oninput="refreshReportPreviewIfOpen()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white" /></div>
               </div>
               <label class="flex items-center gap-2 text-xs font-semibold text-slate-700"><input id="rep-roster-logo" type="checkbox" checked onchange="refreshReportPreviewIfOpen()" class="w-4 h-4 rounded" /> แสดงโลโก้โรงเรียนชิดซ้ายบน</label>
@@ -4168,7 +4143,12 @@
                 <div id="rep-roster-titles" class="space-y-2 max-h-64 overflow-y-auto pr-1"></div>
               </div>
             </div>
-            <label class="flex items-start gap-2 text-xs font-semibold text-slate-700 cursor-pointer"><input id="rep-ink-saver" type="checkbox" onchange="onInkModeChange()" class="w-4 h-4 rounded mt-0.5" /><span>โหมดประหยัดหมึก (ขาว-ดำ) <span class="font-medium text-slate-400">พื้นขาว ตารางเส้นดำ ไม่มีสีพื้น เหมาะสำหรับปริ้นท์แล้วเขียนเติมลงตาราง</span></span></label>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-bold text-slate-700">สีเอกสาร</span>
+              <label class="cursor-pointer"><input type="radio" name="rep-color-mode" class="peer sr-only" checked onchange="setReportColorMode(false)" /><span class="inline-block px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 peer-checked:bg-violet-600 peer-checked:text-white peer-checked:border-violet-600 transition">สี</span></label>
+              <label class="cursor-pointer"><input type="radio" name="rep-color-mode" class="peer sr-only" onchange="setReportColorMode(true)" /><span class="inline-block px-4 py-2 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600 peer-checked:bg-slate-900 peer-checked:text-white peer-checked:border-slate-900 transition">ขาว-ดำ</span></label>
+              <input id="rep-ink-saver" type="checkbox" class="hidden" />
+            </div>
             <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-2.5">
               <button type="button" onclick="previewReportDocument()" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="eye" class="w-4 h-4"></i><span>ดูตัวอย่างรายงาน</span></button>
               <button type="button" onclick="exportReport('pdf')" class="px-5 py-2.5 rounded-xl bg-brand-700 hover:bg-brand-800 text-white text-xs font-bold shadow-sm flex items-center gap-2"><i data-lucide="file-text" class="w-4 h-4"></i><span>ดาวน์โหลด PDF (A4)</span></button>
@@ -4232,16 +4212,17 @@
       if (!cloud || typeof cloud !== 'object') cloud = {};
       const legacyT = loadRosterMap(ROSTER_TITLES_KEY), legacyP = loadRosterMap(ROSTER_PLANS_KEY);
       const out = {};
-      new Set([...Object.keys(legacyT), ...Object.keys(legacyP)]).forEach(k => { out[k] = { title: legacyT[k] || '', plan: legacyP[k] || '' }; });
-      Object.keys(cloud).filter(k => !k.startsWith('__')).forEach(k => { out[k] = { title: String((cloud[k] && cloud[k].title) || ''), plan: String((cloud[k] && cloud[k].plan) || '') }; });
+      new Set([...Object.keys(legacyT), ...Object.keys(legacyP)]).forEach(k => { out[k] = { title: legacyT[k] || '', plan: legacyP[k] || '', adv1: '', adv2: '' }; });
+      Object.keys(cloud).filter(k => !k.startsWith('__')).forEach(k => { const c = cloud[k] || {}; out[k] = { title: String(c.title || ''), plan: String(c.plan || ''), adv1: String(c.adv1 || ''), adv2: String(c.adv2 || '') }; });
       return out;
     }
     let rosterMetaSaveTimer = null;
     function onRosterTitleInput(el) {
-      const room = el.dataset.room, kind = el.dataset.kind === 'plan' ? 'plan' : 'title';
+      const room = el.dataset.room, kind = ['plan', 'adv1', 'adv2'].includes(el.dataset.kind) ? el.dataset.kind : 'title';
       const v = el.value.trim();
       const meta = getRosterMeta();
-      meta[room] = { title: (meta[room] && meta[room].title) || '', plan: (meta[room] && meta[room].plan) || '' };
+      const cur = meta[room] || {};
+      meta[room] = { title: cur.title || '', plan: cur.plan || '', adv1: cur.adv1 || '', adv2: cur.adv2 || '' };
       meta[room][kind] = v;
       state.settings.rosterTitles = { ...meta, __numbering: getRoomNumberingMap() };
       // สำรองในเครื่อง
@@ -4279,14 +4260,35 @@
       const box = document.getElementById('rep-roster-titles');
       if (!box) return;
       const meta = getRosterMeta();
-      box.innerHTML = getRosterRoomLabels().map(l => `
+      const labels = getRosterRoomLabels();
+      const byBase = new Map();
+      labels.forEach(l => {
+        const st = state.students.find(x => x.status !== 'INACTIVE' && getRoomLabel(x) === l);
+        const base = st ? getBaseRoom(st) : l;
+        if (!byBase.has(base)) byBase.set(base, []);
+        byBase.get(base).push({ label: l, sub: st ? (st.subgroup || '') : '' });
+      });
+      const inp = (key, kind, val, ph) => `<input type="text" data-room="${escapeHtml(key)}" data-kind="${kind}" value="${escapeHtml(val || '')}" placeholder="${escapeHtml(ph)}" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />`;
+      box.innerHTML = Array.from(byBase.entries()).map(([base, groups]) => {
+        const m = meta[base] || (groups[0] && meta[groups[0].label]) || {};
+        const subs = groups.filter(g => g.sub);
+        return `
         <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
-          <div class="text-xs font-bold text-slate-700">${escapeHtml(l)}</div>
+          <div class="text-xs font-bold text-slate-700">${escapeHtml(base)}${subs.length ? ` <span class="font-medium text-slate-400">(มี ${subs.length} ห้องย่อย อยู่ในแผ่นเดียวกัน)</span>` : ''}</div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input type="text" data-room="${escapeHtml(l)}" data-kind="title" value="${escapeHtml((meta[l] && meta[l].title) || '')}" placeholder="ชื่อหัวข้อทั้งหมด (เว้นว่าง = อัตโนมัติ)" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
-            <input type="text" data-room="${escapeHtml(l)}" data-kind="plan" value="${escapeHtml((meta[l] && meta[l].plan) || '')}" placeholder="ต่อท้าย | เช่น Sport Class, คณิต-ภาษา" oninput="onRosterTitleInput(this)" class="min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white" />
+            ${inp(base, 'title', m.title, 'ชื่อชั้น/หัวข้อ (เว้นว่าง = อัตโนมัติ)')}
+            ${inp(base, 'plan', m.plan, 'แผนการเรียน เช่น คณิต-ภาษา')}
+            ${inp(base, 'adv1', m.adv1, 'ครูประจำชั้น คนที่ 1 (เว้นว่าง = เส้นประ)')}
+            ${inp(base, 'adv2', m.adv2, 'ครูประจำชั้น คนที่ 2 (เว้นว่าง = เส้นประ)')}
           </div>
-        </div>`).join('') || '<div class="text-xs text-slate-400">ยังไม่มีห้องเรียนที่มีนักเรียน</div>';
+          ${subs.map(g => `<div class="grid grid-cols-1 sm:grid-cols-[110px_1fr] gap-2 items-center"><span class="text-[11px] font-bold text-violet-700 truncate">ห้องย่อย ${escapeHtml(g.sub)}</span>${inp(g.label, 'plan', (meta[g.label] || {}).plan, `ชื่อที่แสดงในแถวคั่น (เว้นว่าง = ${g.sub})`)}</div>`).join('')}
+        </div>`;
+      }).join('') || '<div class="text-xs text-slate-400">ยังไม่มีห้องเรียนที่มีนักเรียน</div>';
+    }
+    function onRosterLayoutChange() {
+      const layout = document.getElementById('rep-roster-layout').value;
+      document.getElementById('rep-roster-blank').value = layout === 'form' ? 10 : 5;
+      refreshReportPreviewIfOpen();
     }
     function onReportTypeChange() {
       const isRoster = document.getElementById('rep-type').value === 'roster';
@@ -4309,9 +4311,10 @@
       const num = (id, def, min, max) => { const v = parseInt(document.getElementById(id)?.value, 10); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : def; };
       return {
         showLogo: document.getElementById('rep-roster-logo')?.checked !== false,
-        blankCols: num('rep-roster-blank', 5, 0, 8),
+        blankCols: num('rep-roster-blank', 10, 0, 14),
         perPage: num('rep-roster-perpage', orient === 'landscape' ? 24 : 40, 5, 60),
-        subtitle: (document.getElementById('rep-roster-sub')?.value || '').trim() || 'รายชื่อนักเรียน'
+        subtitle: (document.getElementById('rep-roster-sub')?.value || '').trim() || 'รายชื่อนักเรียน',
+        layout: document.getElementById('rep-roster-layout')?.value === 'modern' ? 'modern' : 'form'
       };
     }
     function buildRosterData() {
@@ -4321,7 +4324,7 @@
       const rooms = getRosterRoomLabels().map(label => {
         const students = state.students.filter(s => s.status !== 'INACTIVE' && getRoomLabel(s) === label && (!grade || s.gradeLevel === grade))
           .sort((a, b) => String(a.studentCode || '').localeCompare(String(b.studentCode || ''), undefined, { numeric: true }));
-        return { label, title: (meta[label] && meta[label].title) || rosterDefaultTitle(label, students, meta[label] && meta[label].plan), students, startNo: seatMapR.get(students[0]?.id) || 1 };
+        return { label, title: (meta[label] && meta[label].title) || rosterDefaultTitle(label, students, meta[label] && meta[label].plan), students, startNo: seatMapR.get(students[0]?.id) || 1, base: students[0] ? getBaseRoom(students[0]) : label, sub: students[0] ? (students[0].subgroup || '') : '' };
       }).filter(r => r.students.length > 0);
       return { rooms, opts: readRosterOptions() };
     }
@@ -4363,6 +4366,10 @@
         img.src = url;
       });
     }
+    function setReportColorMode(ink) {
+      document.getElementById('rep-ink-saver').checked = !!ink;
+      onInkModeChange();
+    }
     function onInkModeChange() {
       const cb = document.getElementById('rep-ink-saver');
       if (cb && cb.checked) prepareGrayLogo().then(refreshReportPreviewIfOpen);
@@ -4392,13 +4399,153 @@
         </div>`;
     }
 
+    /* ---------- ใบรายชื่อ: รวมห้องย่อยไว้ในแผ่นเดียวกัน ---------- */
+    function genderOfPrefix(p) {
+      const x = String(p || '').replace(/[\s.]/g, '');
+      if (/^(นาย|เด็กชาย|ดช)/.test(x)) return 'M';
+      if (/^(นางสาว|นาง|เด็กหญิง|ดญ|นส)/.test(x)) return 'F';
+      return '';
+    }
+    function rosterLevelText(base) {
+      let m = /^ม\.?\s*(\d+)\s*\/\s*(\S+)/.exec(base);
+      if (m) return `ชั้นมัธยมศึกษาปีที่ ${m[1]}/${m[2]}`;
+      m = /^ป\.?\s*(\d+)\s*\/\s*(\S+)/.exec(base);
+      if (m) return `ชั้นประถมศึกษาปีที่ ${m[1]}/${m[2]}`;
+      m = /^ม\.?\s*(\d+)$/.exec(base);
+      if (m) return `ชั้นมัธยมศึกษาปีที่ ${m[1]}`;
+      return `ห้อง ${base}`;
+    }
+    function buildRosterBases(data) {
+      const meta = getRosterMeta();
+      const map = new Map(), bases = [];
+      data.roster.rooms.forEach(rm => {
+        let b = map.get(rm.base);
+        if (!b) { b = { base: rm.base, groups: [] }; map.set(rm.base, b); bases.push(b); }
+        b.groups.push(rm);
+      });
+      bases.forEach(b => {
+        const m0 = meta[b.base] || meta[b.groups[0].label] || {};
+        b.meta = m0;
+        b.plan = m0.plan || (b.groups.length === 1 ? b.groups[0].sub : '');
+        b.customTitle = m0.title || '';
+        b.flat = [];
+        b.counts = { m: 0, f: 0, all: 0 };
+        b.groups.forEach(rm => {
+          const dividerText = ((meta[rm.label] && meta[rm.label].plan) || rm.sub || '').trim();
+          const grp = { sub: rm.sub, dividerText };
+          if (rm.sub && b.groups.length > 1) b.flat.push({ type: 'divider', text: dividerText, group: grp });
+          rm.students.forEach((st, i) => {
+            b.flat.push({ type: 'student', st, no: rm.startNo + i, group: grp });
+            const g = genderOfPrefix(st.prefix);
+            if (g === 'M') b.counts.m++; else if (g === 'F') b.counts.f++;
+            b.counts.all++;
+          });
+        });
+      });
+      return bases;
+    }
+    function paginateRosterRows(flat, perPage) {
+      // perPage = จำนวนนักเรียนต่อหน้า (แถวคั่นห้องย่อยไม่นับ แต่เผื่อที่ไว้ 2 แถว)
+      const chunks = [];
+      let cur = [], students = 0;
+      flat.forEach(row => {
+        const isStudent = row.type === 'student';
+        if (cur.length > 0 && (students + 1 > perPage || cur.length + (isStudent ? 1 : 2) > perPage + 2)) {
+          chunks.push(cur); cur = []; students = 0;
+          if (isStudent && row.group.sub) cur.push({ type: 'divider', text: `${row.group.dividerText} (ต่อ)` });
+        }
+        cur.push(row);
+        if (isStudent) students++;
+      });
+      if (cur.length) chunks.push(cur);
+      return chunks.length ? chunks : [[]];
+    }
+    function rosterAyParts() {
+      const ay = getCurrentAY();
+      const parts = String(ay.displayName || '').split('/');
+      return { term: ay.term || parts[0] || '', year: ay.yearLabel || parts[1] || '' };
+    }
+
     function buildRosterDocumentHTML(data) {
-      const { rooms, opts } = data.roster;
+      const opts = data.roster.opts;
+      return opts.layout === 'modern' ? buildRosterModernHTML(data) : buildRosterFormHTML(data);
+    }
+
+    // แบบฟอร์มบัญชีรายชื่อ: หัวกระดาษกึ่งกลาง ครูประจำชั้น เส้นประ ช่องว่างเช็กชื่อ ช่องหมายเหตุ และสรุปชาย/หญิง/รวม
+    function buildRosterFormHTML(data) {
+      const opts = data.roster.opts;
+      const T = getReportTheme();
+      const landscape = document.getElementById('rep-orient').value === 'landscape';
+      const pageH = landscape ? 706 : 1060;
+      const PAD_Y = 14, HEADER_H = 96, THEAD_H = 28, FOOT_H = 28;
+      const rowH = Math.max(18, Math.min(32, Math.floor((pageH - PAD_Y * 2 - HEADER_H - THEAD_H - FOOT_H) / (opts.perPage + 2))));
+      const fs = rowH <= 22 ? 11.5 : 12.5;
+      const school = state.settings.schoolName || 'โรงเรียนคำม่วง';
+      const { term, year } = rosterAyParts();
+      const blank = opts.blankCols;
+      const vline = T.ink ? '#000' : '#c4b5fd';
+      const hline = T.ink ? '#000' : '#a78bfa';
+      const th = `border:1px solid ${T.ink ? '#000' : T.headBorder};background:${T.headBg};color:${T.headText};font-weight:700;padding:0 3px;`;
+      const slot = a => `<span style="display:inline-block;min-width:${a ? 0 : 170}px;padding:0 8px;border-bottom:1px dotted ${T.text};text-align:center;">${a ? escapeHtml(a) : '&nbsp;'}</span>`;
+      const logo = opts.showLogo ? reportLogoHTML(T, 62) : '';
+      const bases = buildRosterBases(data);
+      const pages = [];
+      bases.forEach(b => {
+        const chunks = paginateRosterRows(b.flat, opts.perPage);
+        chunks.forEach((rows, ci) => pages.push({ b, rows, ci, total: chunks.length }));
+      });
+      const cols = 3 + blank + 1;
+      return pages.map((pg, pi) => {
+        const b = pg.b;
+        const levelText = b.customTitle || rosterLevelText(b.base);
+        const m = b.meta || {};
+        return `
+        <div class="report-page pdf-sarabun" data-name="${escapeHtml(safeFileName(b.base + '_หน้า' + (pg.ci + 1)))}" style="background:#ffffff;color:${T.text};font-family:'Sarabun',sans-serif;padding:${PAD_Y}px 24px;box-sizing:border-box;height:${pageH}px;overflow:hidden;${pi < pages.length - 1 ? 'page-break-after:always;' : ''}">
+          <div style="display:flex;align-items:center;gap:12px;height:${HEADER_H}px;box-sizing:border-box;">
+            ${opts.showLogo ? logo : ''}
+            <div style="flex:1;min-width:0;text-align:center;line-height:1.4;">
+              <div style="font-size:18px;font-weight:700;">${escapeHtml(school)} จังหวัดกาฬสินธุ์</div>
+              <div style="font-size:14px;font-weight:700;">บัญชีรายชื่อนักเรียน&nbsp;&nbsp;${escapeHtml(levelText)}${b.plan ? ` | ${escapeHtml(b.plan)}` : ''}&nbsp;&nbsp;ภาคเรียนที่ ${escapeHtml(String(term))}&nbsp;&nbsp;ปีการศึกษา ${escapeHtml(String(year))}</div>
+              <div style="font-size:13px;margin-top:2px;">ครูประจำชั้น&nbsp;&nbsp;1. ${slot(m.adv1)}&nbsp;&nbsp;2. ${slot(m.adv2)}</div>
+            </div>
+            ${opts.showLogo ? '<div style="width:62px;flex:none;"></div>' : ''}
+          </div>
+          <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:${fs}px;border:1px solid ${T.ink ? '#000' : hline};">
+            <colgroup><col style="width:40px"><col style="width:78px"><col>${'<col style="width:24px">'.repeat(blank)}<col style="width:84px"></colgroup>
+            <thead><tr style="height:${THEAD_H}px;">
+              <th style="${th}text-align:center;">เลขที่</th>
+              <th style="${th}text-align:center;">เลขประจำตัว</th>
+              <th style="${th}text-align:center;">ชื่อ - สกุล</th>
+              ${('<th style="' + th + '"></th>').repeat(blank)}
+              <th style="${th}text-align:center;">หมายเหตุ</th>
+            </tr></thead>
+            <tbody>
+              ${pg.rows.map(r => r.type === 'divider'
+                ? `<tr style="height:${rowH}px;background:${T.ink ? '#ffffff' : T.zebra};"><td colspan="${cols}" style="border:1px solid ${vline};border-top:1px solid ${T.text};border-bottom:1px solid ${T.text};padding:0 10px;text-align:left;font-weight:700;">${escapeHtml(r.text)}</td></tr>`
+                : `<tr style="height:${rowH}px;">
+                    <td style="border-left:1px solid ${vline};border-right:1px solid ${vline};border-bottom:1px dotted ${hline};padding:0 3px;text-align:center;line-height:1.1;overflow:hidden;">${r.no}</td>
+                    <td style="border-right:1px solid ${vline};border-bottom:1px dotted ${hline};padding:0 3px;text-align:center;line-height:1.1;overflow:hidden;">${escapeHtml(String(r.st.studentCode))}</td>
+                    <td style="border-right:1px solid ${vline};border-bottom:1px dotted ${hline};padding:0 8px;text-align:left;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(rosterFullName(r.st))}</td>
+                    ${('<td style="border-right:1px solid ' + vline + ';border-bottom:1px dotted ' + hline + ';"></td>').repeat(blank)}
+                    <td style="border-right:1px solid ${vline};border-bottom:1px dotted ${hline};"></td>
+                  </tr>`).join('')}
+            </tbody>
+          </table>
+          <div style="height:${FOOT_H}px;box-sizing:border-box;padding-top:6px;display:flex;justify-content:space-between;align-items:flex-start;font-size:13px;font-weight:600;">
+            <div>${pg.ci === pg.total - 1 ? `จำนวนนักเรียน&nbsp;&nbsp;ชาย = ${b.counts.m} คน&nbsp;&nbsp;&nbsp;หญิง = ${b.counts.f} คน&nbsp;&nbsp;&nbsp;รวม = ${b.counts.all} คน` : '&nbsp;'}</div>
+            <div style="font-weight:500;color:${T.muted};">${pg.total > 1 ? `หน้าที่ ${pg.ci + 1} / ${pg.total}` : ''}</div>
+          </div>
+        </div>`;
+      }).join('');
+    }
+
+    function buildRosterModernHTML(data) {
+      const opts = data.roster.opts;
       const T = getReportTheme();
       const landscape = document.getElementById('rep-orient').value === 'landscape';
       const pageH = landscape ? 706 : 1060;
       const HEADER_H = 84, META_H = 36, THEAD_H = 30, PAD_Y = 14, GAP = 8;
-      const rowH = Math.max(18, Math.min(30, Math.floor((pageH - PAD_Y * 2 - HEADER_H - META_H - THEAD_H - GAP) / opts.perPage)));
+      const rowH = Math.max(18, Math.min(30, Math.floor((pageH - PAD_Y * 2 - HEADER_H - META_H - THEAD_H - GAP) / (opts.perPage + 2))));
       const fs = rowH <= 22 ? 11.5 : 12.5;
       const school = state.settings.schoolName || 'โรงเรียนคำม่วง';
       const subtitle = `${opts.subtitle} ${school} อำเภอคำม่วง จังหวัดกาฬสินธุ์`;
@@ -4407,15 +4554,20 @@
       const blank = opts.blankCols;
       const th = `border:1px solid ${T.headBorder};background:${T.headBg};color:${T.headText};font-weight:700;padding:0 4px;`;
       const td = `border:1px solid ${T.border};padding:0 4px;overflow:hidden;line-height:1.1;`;
+      const bases = buildRosterBases(data);
       const pages = [];
-      rooms.forEach(rm => {
-        const total = Math.max(1, Math.ceil(rm.students.length / opts.perPage));
-        for (let ci = 0; ci < total; ci++) pages.push({ rm, ci, total, chunk: rm.students.slice(ci * opts.perPage, (ci + 1) * opts.perPage) });
+      bases.forEach(b => {
+        const chunks = paginateRosterRows(b.flat, opts.perPage);
+        chunks.forEach((rows, ci) => pages.push({ b, rows, ci, total: chunks.length }));
       });
-      return pages.map((pg, pi) => `
-        <div class="report-page pdf-sarabun" data-name="${escapeHtml(safeFileName(pg.rm.label + '_หน้า' + (pg.ci + 1)))}" style="background:#ffffff;color:${T.text};font-family:'Sarabun',sans-serif;padding:${PAD_Y}px 24px;box-sizing:border-box;height:${pageH}px;overflow:hidden;${pi < pages.length - 1 ? 'page-break-after:always;' : ''}">
-          ${reportHeaderHTML(T, pg.rm.title, subtitle, { showLogo: opts.showLogo, height: HEADER_H })}
-          ${reportMetaHTML(T, [['ปีการศึกษา', ayName], ['จำนวนนักเรียน', `${pg.rm.students.length} คน`], ['พิมพ์เมื่อ', today], ['หน้าที่', `${pg.ci + 1} / ${pg.total}`]], META_H)}
+      return pages.map((pg, pi) => {
+        const b = pg.b;
+        const title = b.customTitle || `ห้อง ${b.base}${b.plan ? ` | ${b.plan}` : ''}`;
+        let zebra = 0;
+        return `
+        <div class="report-page pdf-sarabun" data-name="${escapeHtml(safeFileName(b.base + '_หน้า' + (pg.ci + 1)))}" style="background:#ffffff;color:${T.text};font-family:'Sarabun',sans-serif;padding:${PAD_Y}px 24px;box-sizing:border-box;height:${pageH}px;overflow:hidden;${pi < pages.length - 1 ? 'page-break-after:always;' : ''}">
+          ${reportHeaderHTML(T, title, subtitle, { showLogo: opts.showLogo, height: HEADER_H })}
+          ${reportMetaHTML(T, [['ปีการศึกษา', ayName], ['จำนวนนักเรียน', `${b.counts.all} คน`], ['พิมพ์เมื่อ', today], ['หน้าที่', `${pg.ci + 1} / ${pg.total}`]], META_H)}
           <table style="width:100%;border-collapse:collapse;font-size:${fs}px;table-layout:fixed;">
             <colgroup><col style="width:52px"><col style="width:150px"><col>${'<col style="width:54px">'.repeat(blank)}</colgroup>
             <thead><tr style="height:${THEAD_H}px;">
@@ -4425,44 +4577,60 @@
               ${('<th style="' + th + '"></th>').repeat(blank)}
             </tr></thead>
             <tbody>
-              ${pg.chunk.map((st, i) => `
-                <tr style="height:${rowH}px;background:${i % 2 === 1 ? T.zebra : '#ffffff'};">
-                  <td style="${td}text-align:center;color:${T.muted};">${pg.rm.startNo + pg.ci * opts.perPage + i}</td>
-                  <td style="${td}text-align:center;color:${T.accent};font-weight:700;">${escapeHtml(String(st.studentCode))}</td>
-                  <td style="${td}text-align:left;padding-left:10px;color:${T.text};white-space:nowrap;text-overflow:ellipsis;">${escapeHtml(rosterFullName(st))}</td>
+              ${pg.rows.map(r => {
+                if (r.type === 'divider') { zebra = 0; return `<tr style="height:${rowH}px;background:${T.ink ? '#ffffff' : T.zebra};"><td colspan="${3 + blank}" style="${td}text-align:left;padding-left:10px;font-weight:700;color:${T.accent};">${escapeHtml(r.text)}</td></tr>`; }
+                const bg = zebra++ % 2 === 1 ? T.zebra : '#ffffff';
+                return `<tr style="height:${rowH}px;background:${bg};">
+                  <td style="${td}text-align:center;color:${T.muted};">${r.no}</td>
+                  <td style="${td}text-align:center;color:${T.accent};font-weight:700;">${escapeHtml(String(r.st.studentCode))}</td>
+                  <td style="${td}text-align:left;padding-left:10px;color:${T.text};white-space:nowrap;text-overflow:ellipsis;">${escapeHtml(rosterFullName(r.st))}</td>
                   ${('<td style="' + td + '"></td>').repeat(blank)}
-                </tr>`).join('')}
+                </tr>`;
+              }).join('')}
             </tbody>
           </table>
-        </div>`).join('');
+        </div>`;
+      }).join('');
     }
 
     function exportRosterXlsx(data) {
-      const { rooms, opts } = data.roster;
+      const { opts } = data.roster;
       const wb = XLSX.utils.book_new();
       const used = new Set();
       const today = formatThaiDate(getBangkokDateParts().dateStr);
-      const school = `${state.settings.schoolName || 'โรงเรียนคำม่วง'} อำเภอคำม่วง จังหวัดกาฬสินธุ์`;
+      const school = state.settings.schoolName || 'โรงเรียนคำม่วง';
+      const { term, year } = rosterAyParts();
       const blank = opts.blankCols;
-      rooms.forEach(rm => {
+      buildRosterBases(data).forEach(b => {
+        const m = b.meta || {};
+        const levelText = b.customTitle || rosterLevelText(b.base);
+        const dots = '..............................';
         const aoa = [
-          [rm.title], [school],
-          [`${opts.subtitle}  •  พิมพ์เมื่อ: ${today}  •  ทั้งหมด ${rm.students.length} คน`], [],
-          ['เลขที่', 'เลขประจำตัวนักเรียน', 'ชื่อ - สกุล', ...Array(blank).fill('')],
-          ...rm.students.map((st, i) => [rm.startNo + i, String(st.studentCode), rosterFullName(st), ...Array(blank).fill('')])
+          [`${school} จังหวัดกาฬสินธุ์`],
+          [`บัญชีรายชื่อนักเรียน  ${levelText}${b.plan ? ` | ${b.plan}` : ''}  ภาคเรียนที่ ${term}  ปีการศึกษา ${year}`],
+          [`ครูประจำชั้น  1. ${m.adv1 || dots}  2. ${m.adv2 || dots}`],
+          [],
+          ['เลขที่', 'เลขประจำตัว', 'ชื่อ - สกุล', ...Array(blank).fill(''), 'หมายเหตุ']
         ];
+        const dividerRows = [];
+        b.flat.forEach(r => {
+          if (r.type === 'divider') { dividerRows.push(aoa.length); aoa.push([r.text]); }
+          else aoa.push([r.no, String(r.st.studentCode), rosterFullName(r.st), ...Array(blank).fill(''), '']);
+        });
+        aoa.push([]);
+        aoa.push([`จำนวนนักเรียน  ชาย = ${b.counts.m} คน  หญิง = ${b.counts.f} คน  รวม = ${b.counts.all} คน`]);
         const ws = XLSX.utils.aoa_to_sheet(aoa);
-        ws['!cols'] = [{ wch: 8 }, { wch: 22 }, { wch: 36 }, ...Array(blank).fill({ wch: 10 })];
-        const lastCol = Math.max(3 + blank - 1, 3);
-        ws['!merges'] = [0, 1, 2].map(r => ({ s: { r, c: 0 }, e: { r, c: lastCol } }));
-        let name = rm.label.replace(/[\\/?*\[\]:]/g, '-').slice(0, 28) || 'Room';
+        const lastCol = 3 + blank;
+        ws['!cols'] = [{ wch: 8 }, { wch: 14 }, { wch: 34 }, ...Array(blank).fill({ wch: 4 }), { wch: 16 }];
+        ws['!merges'] = [0, 1, 2, aoa.length - 1, ...dividerRows].map(r => ({ s: { r, c: 0 }, e: { r, c: lastCol } }));
+        let name = String(b.base).replace(/[\\/?*\[\]:]/g, '-').slice(0, 28) || 'Room';
         let n = name, k = 2;
         while (used.has(n)) n = `${name.slice(0, 25)}_${k++}`;
         used.add(n);
         XLSX.utils.book_append_sheet(wb, ws, n);
       });
       XLSX.writeFile(wb, `KMSmartTrack_Roster_${getBangkokDateParts().dateStr}.xlsx`);
-      showToast('ส่งออกไฟล์ Excel เรียบร้อยแล้ว (1 แท็บต่อ 1 ห้อง)');
+      showToast('ส่งออกไฟล์ Excel เรียบร้อยแล้ว (1 แท็บต่อ 1 ห้อง ห้องย่อยอยู่ในแท็บเดียวกัน)');
     }
 
     /* ---------- ส่งออกเป็นรูปภาพ / คัดลอกรูป ---------- */
