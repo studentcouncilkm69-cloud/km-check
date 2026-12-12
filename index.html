@@ -753,11 +753,21 @@
       }
     }
 
+    // สั่งชีตแทนที่ข้อมูลทั้งตาราง แล้วอ่านกลับมาตรวจว่าจำนวนแถวตรงจริง (กันกรณีสคริปต์ตอบ "สำเร็จ" แต่ไม่ได้ลบ)
+    async function gasReplaceVerified(storeName, items) {
+      await gasPost({ action: 'replaceStore', store: storeName, items }, 60000);
+      const check = await gasGet('syncAll');
+      const n = Array.isArray(check?.data?.[storeName]) ? check.data[storeName].length : 0;
+      if (n !== items.length) {
+        throw new Error(`ชีตตอบว่าสำเร็จ แต่ตาราง ${storeName} ยังเหลือ ${n} แถว (ควรเหลือ ${items.length}) สคริปต์ Apps Script ที่ใช้งานอยู่น่าจะเป็นเวอร์ชันเก่า ให้ Deploy เป็น New version แล้วลองใหม่`);
+      }
+    }
+
     async function dbReplaceStore(storeName, items) {
       await localClear(storeName);
       if (items.length > 0) await localPutMany(storeName, items);
       if (getGasApiUrl()) {
-        await gasPost({ action: 'replaceStore', store: storeName, items }, 60000);
+        await gasReplaceVerified(storeName, items);
       }
     }
 
@@ -2268,7 +2278,7 @@
             </div>
             <div class="shrink-0 text-right">
               ${alreadyToday
-                ? `<span class="px-2.5 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1"><i data-lucide="check" class="w-3.5 h-3.5"></i>เช็กแล้ว</span>`
+                ? `<span class="px-2.5 py-1.5 rounded-xl bg-emerald-100 text-emerald-800 text-[11px] font-bold inline-flex items-center gap-1"><i data-lucide="check" class="w-3.5 h-3.5"></i>บันทึกแล้ว</span>`
                 : `<div class="px-3 py-1.5 rounded-xl bg-brand-50 text-brand-800 border border-brand-200 text-center">
                      <div class="text-[10px] font-semibold">รอบนี้รวม</div>
                      <div class="text-sm font-extrabold leading-tight">${nextBottles} ขวด</div>
@@ -2328,8 +2338,8 @@
                     </div>
                     <div class="shrink-0">
                       ${already
-                        ? '<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">เช็กแล้ว</span>'
-                        : '<span class="px-2.5 py-1 rounded-xl bg-brand-50 text-brand-700 text-xs font-bold">เช็กมาสาย</span>'
+                        ? '<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">บันทึกแล้ว</span>'
+                        : '<span class="px-2.5 py-1 rounded-xl bg-brand-50 text-brand-700 text-xs font-bold">บันทึกการมาสาย</span>'
                       }
                     </div>
                   </button>
@@ -2356,69 +2366,55 @@
       const nextRemaining = Math.max(0, nextRequired - stats.submittedBottles);
       const nextTrash = calculateTrashByRule(nextCount, activeRule);
 
+      // ขยะเทียบเท่า: ยังไม่เคยส่งเลย = ตามเกณฑ์เต็ม, ส่งบางส่วนแล้ว = แสดงเฉพาะขวดที่เหลือ
+      const showTrash = nextTrash > 0 && stats.submittedBottles === 0;
+      const needBox = nextRemaining > 0
+        ? `<div class="rounded-2xl bg-amber-500 text-white px-3 py-2.5 text-center shadow-sm">
+             <div class="text-[11px] font-semibold text-amber-100">${alreadyToday ? `มาสายวันนี้แล้ว (ครั้งที่ ${stats.lateCount})` : `มาสายครั้งที่ ${nextCount}`} • ต้องส่ง</div>
+             <div class="text-xl font-extrabold leading-snug">${nextRemaining} ขวด${showTrash ? ` <span class="text-sm font-bold">หรือ</span> ขยะ ${nextTrash} ชิ้น` : ''}</div>
+             <div class="text-[10px] text-amber-100">เกณฑ์รวม ${nextRequired} ขวด${nextTrash ? ` หรือขยะ ${nextTrash} ชิ้น` : ''} • ส่งแล้ว ${stats.submittedBottles} ขวด</div>
+           </div>`
+        : `<div class="rounded-2xl bg-emerald-600 text-white px-3 py-2.5 text-center shadow-sm">
+             <div class="text-[11px] font-semibold text-emerald-100">${alreadyToday ? `มาสายวันนี้แล้ว (ครั้งที่ ${stats.lateCount})` : `มาสายครั้งที่ ${nextCount}`}</div>
+             <div class="text-lg font-extrabold">ส่งครบตามเกณฑ์แล้ว</div>
+           </div>`;
+
       const html = `
-        <div class="space-y-4">
-          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-3">
-            <div>
-              <div class="text-base font-extrabold text-slate-900">เลขที่ ${seatNo} • ${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
-              <div class="text-xs text-slate-600 mt-0.5">รหัส <b>${escapeHtml(st.studentCode)}</b> • ห้อง <b>${escapeHtml(getRoomLabel(st))}</b></div>
+        <div class="space-y-3">
+          <div class="px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-sm font-extrabold text-slate-900 leading-snug">เลขที่ ${seatNo} • ${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div>
+              <div class="text-[11px] text-slate-600">รหัส <b>${escapeHtml(st.studentCode)}</b> • ห้อง <b>${escapeHtml(getRoomLabel(st))}</b></div>
             </div>
-            <button type="button" onclick="closeModal(); openStudentProfileModal('${st.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">ดูประวัติ</button>
+            <button type="button" onclick="closeModal(); openStudentProfileModal('${st.id}')" class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">ประวัติ</button>
           </div>
 
-          <div class="rounded-3xl p-4 bg-gradient-to-br from-brand-50 via-red-50/70 to-amber-50 border-2 border-brand-200 text-center space-y-2">
-            <div class="text-xs font-bold text-brand-800">
-              ${alreadyToday ? `บันทึกมาสายวันนี้แล้ว (ครั้งที่ ${stats.lateCount})` : `หากบันทึกครั้งนี้จะเป็นการมาสายครั้งที่ ${nextCount}`}
-            </div>
-            <div class="grid grid-cols-3 gap-2 pt-1">
-              <div class="bg-white rounded-2xl p-2.5 border border-brand-100">
-                <div class="text-[10px] text-slate-500">ต้องเก็บรวม</div>
-                <div class="text-2xl font-extrabold text-brand-700">${nextRequired}</div>
-                <div class="text-[10px] text-slate-400">ขวด${nextTrash ? ` หรือขยะ ${nextTrash} ชิ้น` : ''}</div>
-              </div>
-              <div class="bg-white rounded-2xl p-2.5 border border-emerald-100">
-                <div class="text-[10px] text-slate-500">ส่งแล้ว</div>
-                <div class="text-2xl font-extrabold text-emerald-700">${stats.submittedBottles}</div>
-                <div class="text-[10px] text-slate-400">ขวด</div>
-              </div>
-              <div class="bg-amber-500 text-white rounded-2xl p-2.5 shadow-sm">
-                <div class="text-[10px] text-amber-100 font-semibold">ต้องส่งอีก</div>
-                <div class="text-2xl font-extrabold">${nextRemaining}</div>
-                <div class="text-[10px] text-amber-100">ขวด</div>
-              </div>
-            </div>
-          </div>
+          ${needBox}
 
           ${alreadyToday ? `
-            <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 text-center">
-              นักเรียนคนนี้ถูกบันทึกมาสายในวันที่ ${formatThaiDate(state.checkinDate)} เวลา ${escapeHtml(alreadyToday.lateTime)} น. เรียบร้อยแล้ว
+            <div class="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 text-center">
+              บันทึกมาสายวันที่ ${formatThaiDate(state.checkinDate)} เวลา ${escapeHtml(alreadyToday.lateTime)} น. เรียบร้อยแล้ว
             </div>
           ` : `
-            <div class="grid grid-cols-2 gap-3">
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">วันที่</label><input id="ci-date" type="date" value="${state.checkinDate}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">เวลาที่บันทึก</label><input id="ci-time" type="time" value="${nowParts.timeStr}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <div><label class="block text-[11px] font-bold text-slate-600 mb-0.5">วันที่</label><input id="ci-date" type="date" value="${state.checkinDate}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
+              <div><label class="block text-[11px] font-bold text-slate-600 mb-0.5">เวลาที่บันทึก</label><input id="ci-time" type="time" value="${nowParts.timeStr}" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" /></div>
             </div>
             <div>
-              <label class="block text-xs font-bold text-slate-700 mb-1.5">หมายเหตุ / สาเหตุที่มาสาย (ไม่บังคับ)</label>
-              <div class="flex flex-wrap gap-1.5 mb-2">
+              <div class="flex flex-wrap gap-1.5 mb-1.5">
                 ${['ตื่นสาย', 'รถติด', 'ฝนตก', 'ธุระส่วนตัว', 'รถเสีย'].map(tag => `
                   <button type="button" onclick="setQuickLateNote('${tag}')" class="px-2.5 py-1 rounded-full bg-slate-100 hover:bg-brand-50 hover:text-brand-700 border border-slate-200 text-[11px] font-bold text-slate-700 transition">${tag}</button>
                 `).join('')}
               </div>
-              <input id="ci-note" type="text" placeholder="เช่น ตื่นสาย, รถติด, ฝนตก" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
+              <input id="ci-note" type="text" placeholder="สาเหตุที่มาสาย (ไม่บังคับ)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
             </div>
           `}
 
-          ${(!alreadyToday && nextRemaining > 0) ? `<div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800 text-center">เมื่อกดบันทึก ระบบจะนับว่าส่งขวด ${nextRemaining} ขวด (หรือเก็บขยะ ${nextTrash} ชิ้น) ครบตามเกณฑ์แล้ว</div>` : ''}
-
-          <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2 pt-2">
-            ${alreadyToday ? `<button type="button" onclick="handleLateAndBottleNow('${st.id}', true, ${nextRemaining})" class="px-4 py-3 rounded-2xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold flex items-center justify-center gap-1.5">
-              <i data-lucide="recycle" class="w-4 h-4"></i> รับส่งขวด (${nextRemaining} ขวด)
-            </button>` : '<span></span>'}
-            <div class="flex items-center gap-2 justify-end">
-              <button type="button" onclick="closeModal()" class="px-4 py-3 rounded-2xl border border-slate-200 text-slate-700 text-sm font-bold">ปิด</button>
-              ${alreadyToday ? '' : `<button id="ci-confirm-btn" type="button" onclick="confirmLateCheckin('${st.id}', ${nextRemaining})" class="flex-1 sm:flex-none px-6 py-3 rounded-2xl hero-red-gradient text-white text-sm font-extrabold shadow-md">บันทึกการมาสาย</button>`}
-            </div>
+          <div class="sticky bottom-0 -mx-1 px-1 pt-2 bg-white flex items-center gap-2" style="padding-bottom:max(4px, env(safe-area-inset-bottom));">
+            <button type="button" onclick="closeModal()" class="px-4 py-3 rounded-2xl border border-slate-200 text-slate-700 text-sm font-bold">ปิด</button>
+            ${alreadyToday
+              ? `<button type="button" onclick="handleLateAndBottleNow('${st.id}', true, ${nextRemaining})" class="flex-1 px-4 py-3 rounded-2xl bg-emerald-600 text-white text-sm font-extrabold flex items-center justify-center gap-1.5"><i data-lucide="recycle" class="w-4 h-4"></i> รับส่งขวด (${nextRemaining} ขวด)</button>`
+              : `<button id="ci-confirm-btn" type="button" onclick="confirmLateCheckin('${st.id}', ${nextRemaining})" class="flex-1 px-6 py-3 rounded-2xl hero-red-gradient text-white text-sm font-extrabold shadow-md">บันทึกการมาสาย</button>`}
           </div>
         </div>
       `;
@@ -5063,6 +5059,12 @@
             </div>
           </div>
 
+          <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
+            <h3 class="text-sm font-bold text-slate-900">ตรวจสอบการเชื่อมต่อ Google Sheets</h3>
+            <p class="text-xs text-slate-500">ใช้เมื่อลบข้อมูลแล้วข้อมูลยังอยู่ หรือซิงก์ไม่สำเร็จ ระบบจะทดสอบการอ่านและคำสั่งลบ แล้วแสดงผลให้คัดลอกส่งต่อได้</p>
+            <button type="button" onclick="runCloudDiagnostics()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5"><i data-lucide="activity" class="w-4 h-4"></i> ตรวจสอบการเชื่อมต่อ</button>
+          </div>
+
           <div class="bg-white rounded-3xl p-5 border border-red-200 shadow-xs space-y-3">
             <h3 class="text-sm font-bold text-red-800">ล้างข้อมูลทดสอบ (เริ่มใช้งานจริง)</h3>
             <p class="text-xs text-slate-500">ลบประวัติการมาสาย รายการส่งขวด คิวรอยืนยัน และประวัติดำเนินงานทั้งหมดในครั้งเดียว โดยคงรายชื่อนักเรียน ห้องเรียน ผู้ใช้ และการตั้งค่าไว้</p>
@@ -5070,6 +5072,45 @@
           </div>
         </div>
       `;
+    }
+
+    async function runCloudDiagnostics() {
+      if (!isAdmin()) return showToast('เฉพาะผู้ดูแลระบบเท่านั้น', 'warning');
+      openModal('ตรวจสอบการเชื่อมต่อ Google Sheets', `
+        <div class="space-y-3">
+          <pre id="diag-out" class="p-3 rounded-2xl bg-slate-900 text-slate-100 text-[11px] leading-relaxed whitespace-pre-wrap break-words max-h-[55vh] overflow-y-auto">กำลังตรวจสอบ...</pre>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold">ปิด</button>
+            <button type="button" onclick="navigator.clipboard && navigator.clipboard.writeText(document.getElementById('diag-out').textContent).then(() => showToast('คัดลอกผลตรวจแล้ว'))" class="flex-1 px-4 py-2.5 rounded-xl bg-brand-700 text-white text-xs font-bold">คัดลอกผลตรวจ</button>
+          </div>
+        </div>
+      `, 'max-w-lg');
+      const out = document.getElementById('diag-out');
+      const lines = [];
+      const log = t => { lines.push(t); out.textContent = lines.join('\n'); };
+      const url = getGasApiUrl();
+      if (!url) return log('ไม่พบ Web App URL (โหมดในเครื่อง)');
+      log('URL ลงท้าย: ...' + url.slice(-28));
+
+      let cloud = null;
+      try { const r = await gasGet('ping'); log('1) ping ✓ ' + (r.spreadsheetName || '') + ' เวลาเซิร์ฟเวอร์ ' + (r.serverTime || '')); }
+      catch (e) { log('1) ping ✗ ' + e.message); }
+
+      try {
+        const r = await gasGet('syncAll');
+        cloud = r.data;
+        log('2) อ่านข้อมูลจากชีต ✓ (จำนวนแถว ชีต / ในเครื่อง)');
+        STORES.forEach(st => log(`   ${st}: ${Array.isArray(cloud[st]) ? cloud[st].length : '-'} / ${Array.isArray(state[st]) ? state[st].length : '-'}`));
+      } catch (e) { log('2) อ่านข้อมูล ✗ ' + e.message); }
+
+      // ทดสอบคำสั่งลบ/แทนที่ โดยส่งข้อมูลชุดเดิมของ "คิวคำขอส่งขวด" กลับไป (ข้อมูลไม่เปลี่ยน)
+      try {
+        const items = (cloud && Array.isArray(cloud.bottleRequests)) ? cloud.bottleRequests : [];
+        const res = await fetchTimeout(url, { timeoutMs: 60000, method: 'POST', credentials: 'omit', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'replaceStore', store: 'bottleRequests', items }), redirect: 'follow' });
+        const text = await res.text();
+        log(`3) ทดสอบคำสั่ง replaceStore: HTTP ${res.status} → ${text.slice(0, 240)}`);
+      } catch (e) { log('3) ทดสอบคำสั่ง replaceStore ✗ ' + e.message); }
+      log('--- จบการตรวจ ---');
     }
 
     function openClearTestDataModal() {
