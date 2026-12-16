@@ -194,6 +194,10 @@
           <span id="login-btn-text">เข้าสู่ระบบ</span>
         </button>
       </form>
+      <div id="google-login-wrap" class="hidden mt-4">
+        <div class="flex items-center gap-3 mb-3"><div class="flex-1 h-px bg-slate-200"></div><span class="text-[11px] font-semibold text-slate-400">หรือ</span><div class="flex-1 h-px bg-slate-200"></div></div>
+        <div id="google-login-btn" class="flex justify-center min-h-[44px]"></div>
+      </div>
     </div>
 
     <p class="mt-5 text-[11px] text-slate-400 text-center">
@@ -210,10 +214,10 @@
             <img id="qr-portal-logo" src="https://i.postimg.cc/wBN5btrp/rong-re-yn-kham-wng.png" alt="โลโก้โรงเรียน" class="w-full h-full object-contain rounded-full" />
           </div>
           <div class="min-w-0">
-            <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold mb-1">
+            <div id="qr-portal-chip" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-bold mb-1">
               <i data-lucide="recycle" class="w-3 h-3"></i> จุดรับส่งขวดอัตโนมัติ
             </div>
-            <h1 class="text-lg font-extrabold leading-tight">สแกนส่งขวด • KM Smart Track</h1>
+            <h1 id="qr-portal-title" class="text-lg font-extrabold leading-tight">สแกนส่งขวด • KM Smart Track</h1>
             <p id="qr-portal-school" class="text-xs text-red-100 truncate">สภานักเรียนโรงเรียนคำม่วง</p>
           </div>
         </div>
@@ -1369,6 +1373,7 @@
 
     function closeModal() {
       document.getElementById('app-modal').classList.add('hidden');
+      if (typeof stopQrScanner === 'function') stopQrScanner();
       if (state.bottleQRAutoMode && state.bottleQRAutoFromModal) setBottleQRAuto(false);
     }
 
@@ -1399,6 +1404,7 @@
       const termEl = document.getElementById('header-term-label');
       if (termEl) termEl.textContent = getCurrentAY().displayName || '2/2569';
       updateNotificationBadge();
+      initGoogleLoginButton();
     }
 
     function buildSmartNotifications() {
@@ -1869,6 +1875,260 @@
       openModal('เมนูเพิ่มเติม', html, 'max-w-md');
     }
 
+    /* =====================================================================
+       เข้าสู่ระบบด้วย Google + แก้ไขโปรไฟล์ของตัวเอง
+       - ผู้ดูแลตั้งค่า Google Client ID ในหน้าตั้งค่าระบบ
+       - ผู้ใช้เชื่อมบัญชี Google ของตัวเองได้ที่ รูปโปรไฟล์ > บัญชี Google (หรือผู้ดูแลกรอกอีเมลให้)
+       - ตรวจโทเคนกับ Google (tokeninfo) ก่อนเข้าสู่ระบบ ไม่เชื่อค่าที่ฝั่งเบราว์เซอร์อย่างเดียว
+    ===================================================================== */
+    let googleGsiPromise = null, googleInitedFor = '', googleLoginRenderedFor = '';
+    function getGoogleClientId() { return String(state.settings.googleClientId || '').trim(); }
+
+    function loadGoogleIdentity() {
+      if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve();
+      if (googleGsiPromise) return googleGsiPromise;
+      googleGsiPromise = new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = 'https://accounts.google.com/gsi/client';
+        sc.async = true; sc.defer = true;
+        sc.onload = () => resolve();
+        sc.onerror = () => { googleGsiPromise = null; reject(new Error('โหลดบริการของ Google ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ต')); };
+        document.head.appendChild(sc);
+      });
+      return googleGsiPromise;
+    }
+    function initGoogleIdentity() {
+      const clientId = getGoogleClientId();
+      if (googleInitedFor === clientId) return;
+      window.google.accounts.id.initialize({ client_id: clientId, callback: handleGoogleCredential, auto_select: false, ux_mode: 'popup' });
+      googleInitedFor = clientId;
+    }
+    function renderGoogleButton(el, text) {
+      if (!el) return;
+      el.innerHTML = '';
+      window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', text: text || 'signin_with', shape: 'pill', locale: 'th', width: 280 });
+    }
+    async function initGoogleLoginButton(force) {
+      const wrap = document.getElementById('google-login-wrap');
+      if (!wrap) return;
+      const clientId = getGoogleClientId();
+      if (!clientId) { wrap.classList.add('hidden'); googleLoginRenderedFor = ''; return; }
+      if (!force && googleLoginRenderedFor === clientId) return;
+      try {
+        await loadGoogleIdentity();
+        initGoogleIdentity();
+        renderGoogleButton(document.getElementById('google-login-btn'), 'signin_with');
+        wrap.classList.remove('hidden');
+        googleLoginRenderedFor = clientId;
+      } catch (e) {
+        console.warn('google login init failed', e);
+        wrap.classList.add('hidden');
+      }
+    }
+    async function verifyGoogleCredential(credential) {
+      const res = await fetchTimeout('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(credential), { method: 'GET', credentials: 'omit' });
+      if (!res.ok) throw new Error('Google ไม่ยืนยันโทเคนนี้');
+      const info = await res.json();
+      if (info.aud !== getGoogleClientId()) throw new Error('โทเคนไม่ตรงกับแอปนี้ (ตรวจสอบ Client ID ในตั้งค่าระบบ)');
+      if (String(info.email_verified) !== 'true') throw new Error('อีเมล Google นี้ยังไม่ได้รับการยืนยัน');
+      if (Number(info.exp) * 1000 < Date.now()) throw new Error('โทเคนหมดอายุ ลองใหม่อีกครั้ง');
+      return { email: String(info.email || '').trim().toLowerCase(), name: info.name || '', picture: info.picture || '' };
+    }
+    function handleGoogleCredential(resp) {
+      if (!resp || !resp.credential) return;
+      return state.currentUser ? linkGoogleAccount(resp.credential) : loginWithGoogle(resp.credential);
+    }
+
+    async function loginWithGoogle(credential) {
+      const errBox = document.getElementById('login-error');
+      const errText = document.getElementById('login-error-text');
+      errBox.classList.add('hidden');
+      setLoginLoading(true);
+      try {
+        const g = await verifyGoogleCredential(credential);
+        const user = state.users.find(u => u.isActive !== false && String(u.googleEmail || '').trim().toLowerCase() === g.email);
+        if (!user) {
+          errText.textContent = `อีเมล ${g.email} ยังไม่ได้เชื่อมกับผู้ใช้งานในระบบ ให้เข้าสู่ระบบด้วยรหัสผ่านก่อน แล้วเชื่อมบัญชี Google ที่รูปโปรไฟล์ หรือให้ผู้ดูแลกรอกอีเมลให้`;
+          errBox.classList.remove('hidden');
+          return;
+        }
+        state.currentUser = user;
+        sessionStorage.setItem('kmcheck_session_uid', user.id);
+        await addAuditLog('LOGIN', 'USER', user.id, `${user.fullName} เข้าสู่ระบบด้วย Google`);
+        enterApp();
+      } catch (err) {
+        console.error(err);
+        errText.textContent = 'เข้าสู่ระบบด้วย Google ไม่สำเร็จ: ' + err.message;
+        errBox.classList.remove('hidden');
+      } finally {
+        setLoginLoading(false);
+      }
+    }
+
+    async function linkGoogleAccount(credential) {
+      const u = state.currentUser;
+      if (!u) return;
+      try {
+        const g = await verifyGoogleCredential(credential);
+        if (state.users.some(x => x.id !== u.id && x.isActive !== false && String(x.googleEmail || '').trim().toLowerCase() === g.email)) {
+          return showToast('อีเมลนี้ถูกเชื่อมกับผู้ใช้งานคนอื่นแล้ว', 'warning');
+        }
+        u.googleEmail = g.email;
+        await dbPut('users', u);
+        showToast(`เชื่อมบัญชี Google (${g.email}) เรียบร้อยแล้ว`);
+        openGoogleLinkModal();
+      } catch (err) {
+        showToast('เชื่อมบัญชี Google ไม่สำเร็จ: ' + err.message, 'error');
+      }
+    }
+    async function unlinkGoogleAccount() {
+      const u = state.currentUser;
+      if (!u || !u.googleEmail) return;
+      const ok = await showConfirm({ title: 'ยกเลิกการเชื่อม Google', message: `ต้องการยกเลิกการเชื่อมอีเมล ${u.googleEmail} ใช่หรือไม่?`, okText: 'ยกเลิกการเชื่อม' });
+      if (!ok) return;
+      u.googleEmail = '';
+      await dbPut('users', u);
+      showToast('ยกเลิกการเชื่อม Google แล้ว');
+      openGoogleLinkModal();
+    }
+    async function openGoogleLinkModal() {
+      const u = state.currentUser;
+      if (!u) return;
+      const hasId = !!getGoogleClientId();
+      openModal('บัญชี Google', `
+        <div class="space-y-4">
+          <div class="p-3.5 rounded-2xl ${u.googleEmail ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-slate-200'} border text-xs">
+            ${u.googleEmail
+              ? `<div class="font-bold text-emerald-800">เชื่อมอีเมลแล้ว</div><div class="mt-0.5 text-emerald-700 break-all">${escapeHtml(u.googleEmail)}</div><div class="mt-1 text-emerald-700">เข้าสู่ระบบด้วยปุ่ม Google ที่หน้าเข้าสู่ระบบได้เลย</div>`
+              : `<div class="font-bold text-slate-700">ยังไม่ได้เชื่อมบัญชี Google</div><div class="mt-0.5 text-slate-500">เชื่อมแล้วจะเข้าสู่ระบบด้วย Google ได้โดยไม่ต้องกรอกรหัสผ่าน</div>`}
+          </div>
+          ${hasId ? `
+            <div>
+              <div class="text-xs font-bold text-slate-700 mb-2">${u.googleEmail ? 'เปลี่ยนไปใช้บัญชี Google อื่น' : 'เลือกบัญชี Google ที่จะเชื่อม'}</div>
+              <div id="google-link-btn" class="flex justify-center min-h-[44px]"><span class="text-xs text-slate-400">กำลังโหลดปุ่ม Google...</span></div>
+            </div>` : `<div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-800">ผู้ดูแลระบบยังไม่ได้ตั้งค่า Google Client ID (ตั้งค่าได้ที่หน้า ตั้งค่าระบบและเกณฑ์) จึงเชื่อมบัญชีเองยังไม่ได้ หรือให้ผู้ดูแลกรอกอีเมลของคุณในหน้า จัดการสิทธิ์ใช้งาน</div>`}
+          <div class="flex justify-between gap-2 pt-1">
+            ${u.googleEmail ? '<button type="button" onclick="unlinkGoogleAccount()" class="px-4 py-2.5 rounded-xl bg-red-50 text-red-700 text-xs font-bold">ยกเลิกการเชื่อม</button>' : '<span></span>'}
+            <button type="button" onclick="openMyProfileModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold">กลับ</button>
+          </div>
+        </div>
+      `, 'max-w-sm');
+      if (hasId) {
+        try {
+          await loadGoogleIdentity();
+          initGoogleIdentity();
+          renderGoogleButton(document.getElementById('google-link-btn'), 'continue_with');
+        } catch (e) {
+          const box = document.getElementById('google-link-btn');
+          if (box) box.innerHTML = `<span class="text-xs text-red-600">${escapeHtml(e.message)}</span>`;
+        }
+      }
+    }
+
+    /* ---------- แก้ไขโปรไฟล์ตัวเอง ---------- */
+    let pendingAvatarUrl = null;
+    function fileToAvatarDataUrl(file, size = 192) {
+      return new Promise((resolve, reject) => {
+        const fr = new FileReader();
+        fr.onerror = () => reject(new Error('อ่านไฟล์ไม่ได้'));
+        fr.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('ไฟล์นี้ไม่ใช่รูปภาพ'));
+          img.onload = () => {
+            const c = document.createElement('canvas');
+            c.width = c.height = size;
+            const x = c.getContext('2d');
+            const side = Math.min(img.width, img.height);
+            x.fillStyle = '#ffffff'; x.fillRect(0, 0, size, size);
+            x.drawImage(img, (img.width - side) / 2, (img.height - side) / 2, side, side, 0, 0, size, size);
+            let q = 0.82, out = c.toDataURL('image/jpeg', q);
+            while (out.length > 45000 && q > 0.4) { q -= 0.1; out = c.toDataURL('image/jpeg', q); }
+            resolve(out);
+          };
+          img.src = fr.result;
+        };
+        fr.readAsDataURL(file);
+      });
+    }
+    function openEditProfileModal() {
+      const u = state.currentUser;
+      if (!u) return;
+      pendingAvatarUrl = null;
+      openModal('แก้ไขโปรไฟล์ของฉัน', `
+        <form onsubmit="saveMyProfile(event)" class="space-y-4">
+          <div class="flex flex-col items-center gap-2">
+            <div id="ep-avatar-preview">${renderAvatarHTML(u, 'w-24 h-24 border-4 border-brand-100 shadow-sm')}</div>
+            <div class="flex gap-2">
+              <label class="px-3.5 py-2 rounded-xl bg-brand-50 text-brand-700 text-xs font-bold cursor-pointer hover:bg-brand-100">เปลี่ยนรูป<input type="file" accept="image/*" class="sr-only" onchange="onProfileAvatarPicked(this.files[0])" /></label>
+              <button type="button" onclick="clearProfileAvatar()" class="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold hover:bg-slate-200">ลบรูป</button>
+            </div>
+          </div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">ชื่อ - สกุล *</label><input id="ep-name" type="text" required value="${escapeHtml(u.fullName || '')}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">ตำแหน่ง</label><input id="ep-pos" type="text" value="${escapeHtml(u.position || '')}" placeholder="${escapeHtml(defaultPositionFor(u))}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+          <div class="flex justify-between gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onclick="openMyProfileModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold">กลับ</button>
+            <button type="submit" class="flex-1 px-5 py-2.5 rounded-xl bg-brand-700 text-white text-sm font-bold">บันทึก</button>
+          </div>
+        </form>
+      `, 'max-w-sm');
+    }
+    async function onProfileAvatarPicked(file) {
+      if (!file) return;
+      try {
+        pendingAvatarUrl = await fileToAvatarDataUrl(file);
+        document.getElementById('ep-avatar-preview').innerHTML = renderAvatarHTML({ ...state.currentUser, avatarUrl: pendingAvatarUrl }, 'w-24 h-24 border-4 border-brand-100 shadow-sm');
+      } catch (err) { showToast(err.message, 'error'); }
+    }
+    function clearProfileAvatar() {
+      pendingAvatarUrl = '';
+      document.getElementById('ep-avatar-preview').innerHTML = renderAvatarHTML({ ...state.currentUser, avatarUrl: '' }, 'w-24 h-24 border-4 border-brand-100 shadow-sm');
+    }
+    async function saveMyProfile(e) {
+      e.preventDefault();
+      const u = state.currentUser;
+      if (!u) return;
+      const name = document.getElementById('ep-name').value.trim();
+      if (!name) return;
+      if (state.users.some(x => x.id !== u.id && x.isActive !== false && x.fullName.trim() === name)) return showToast('มีผู้ใช้งานชื่อนี้อยู่แล้ว', 'warning');
+      u.fullName = name;
+      u.position = document.getElementById('ep-pos').value.trim() || defaultPositionFor(u);
+      if (pendingAvatarUrl !== null) u.avatarUrl = pendingAvatarUrl;
+      pendingAvatarUrl = null;
+      updateUserChrome();
+      showToast('บันทึกโปรไฟล์เรียบร้อยแล้ว');
+      openMyProfileModal();
+      await dbPut('users', u);
+    }
+
+    function openChangePasswordModal() {
+      openModal('เปลี่ยนรหัสผ่าน', `
+        <form onsubmit="saveMyPassword(event)" class="space-y-3.5">
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">รหัสผ่านปัจจุบัน *</label><input id="cp-old" type="password" required autocomplete="current-password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">รหัสผ่านใหม่ * (อย่างน้อย 4 ตัวอักษร)</label><input id="cp-new" type="password" required minlength="4" autocomplete="new-password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">ยืนยันรหัสผ่านใหม่ *</label><input id="cp-new2" type="password" required autocomplete="new-password" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+          <div class="flex justify-between gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onclick="openMyProfileModal()" class="px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-bold">กลับ</button>
+            <button type="submit" class="flex-1 px-5 py-2.5 rounded-xl bg-brand-700 text-white text-sm font-bold">เปลี่ยนรหัสผ่าน</button>
+          </div>
+        </form>
+      `, 'max-w-sm');
+    }
+    async function saveMyPassword(e) {
+      e.preventDefault();
+      const u = state.currentUser;
+      if (!u) return;
+      const oldPw = document.getElementById('cp-old').value;
+      const newPw = document.getElementById('cp-new').value;
+      if (newPw !== document.getElementById('cp-new2').value) return showToast('รหัสผ่านใหม่ทั้งสองช่องไม่ตรงกัน', 'warning');
+      const validHash = u.useSharedPassword ? state.settings.defaultCouncilPasswordHash : u.passwordHash;
+      if ((await hashPassword(oldPw)) !== validHash) return showToast('รหัสผ่านปัจจุบันไม่ถูกต้อง', 'error');
+      u.passwordHash = await hashPassword(newPw);
+      u.useSharedPassword = false;
+      showToast('เปลี่ยนรหัสผ่านเรียบร้อยแล้ว');
+      openMyProfileModal();
+      await dbPut('users', u);
+    }
+
     function openMyProfileModal() {
       const u = state.currentUser;
       if (!u) return;
@@ -1883,7 +2143,12 @@
             <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70"><div class="text-[11px] text-slate-500">บันทึกมาสายแล้ว</div><div class="text-xl font-extrabold text-brand-700 mt-0.5">${myLateCount}</div></div>
             <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70"><div class="text-[11px] text-slate-500">รับส่งขวดแล้ว</div><div class="text-xl font-extrabold text-emerald-700 mt-0.5">${mySubCount}</div></div>
           </div>
-          <button onclick="closeModal(); handleLogout()" class="mt-5 w-full py-3 rounded-2xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-sm flex items-center justify-center gap-2"><i data-lucide="log-out" class="w-4 h-4"></i><span>ออกจากระบบ</span></button>
+          <div class="w-full mt-4 space-y-2">
+            <button onclick="openEditProfileModal()" class="w-full py-3 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold text-sm flex items-center justify-center gap-2"><i data-lucide="user-pen" class="w-4 h-4"></i><span>แก้ไขโปรไฟล์ (ชื่อ รูป ตำแหน่ง)</span></button>
+            <button onclick="openChangePasswordModal()" class="w-full py-3 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold text-sm flex items-center justify-center gap-2"><i data-lucide="key-round" class="w-4 h-4"></i><span>เปลี่ยนรหัสผ่าน</span></button>
+            <button onclick="openGoogleLinkModal()" class="w-full py-3 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold text-sm flex items-center justify-center gap-2"><i data-lucide="link" class="w-4 h-4"></i><span>บัญชี Google ${state.currentUser?.googleEmail ? '(เชื่อมแล้ว)' : ''}</span></button>
+          </div>
+          <button onclick="closeModal(); handleLogout()" class="mt-3 w-full py-3 rounded-2xl bg-red-50 hover:bg-red-100 text-red-700 font-bold text-sm flex items-center justify-center gap-2"><i data-lucide="log-out" class="w-4 h-4"></i><span>ออกจากระบบ</span></button>
         </div>
       `, 'max-w-sm');
     }
@@ -2163,6 +2428,11 @@
             </div>
           </div>
 
+          <div class="flex gap-2">
+            <button onclick="openCheckinScanner()" class="flex-1 py-3 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-bold flex items-center justify-center gap-2 shadow-sm"><i data-lucide="camera" class="w-4 h-4"></i> สแกนบัตรนักเรียน</button>
+            <button onclick="toggleQuickMode()" class="px-4 py-3 rounded-2xl text-xs font-bold border transition ${isQuickMode() ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-slate-600 border-slate-200'}">แตะบันทึกเร็ว: ${isQuickMode() ? 'เปิด' : 'ปิด'}</button>
+          </div>
+
           <div class="bg-slate-200/70 p-1 rounded-2xl grid grid-cols-3 gap-1">
             <button onclick="setCheckinTab('gate')" class="py-2.5 px-1.5 sm:px-2 rounded-xl text-[11px] sm:text-sm font-bold flex items-center justify-center gap-1 sm:gap-1.5 whitespace-nowrap transition ${state.checkinTab === 'gate' ? 'bg-white text-brand-800 shadow-xs' : 'text-slate-600 hover:text-slate-900'}">
               <i data-lucide="search" class="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0"></i><span>ค้นหา</span>
@@ -2266,7 +2536,7 @@
       const sub = st.subgroup ? ` <span class="ml-1 px-1.5 py-0.5 rounded-md bg-violet-100 text-violet-700 text-[10px] font-bold align-middle">${escapeHtml(st.subgroup)}</span>` : '';
       const roomText = opts.showRoom ? `${escapeHtml(getBaseRoom(st))} • ` : '';
       return `
-        <button type="button" onclick="openGateConfirmModal('${st.id}')" class="w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition active:scale-[0.99] ${already ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-slate-200/80 hover:border-brand-400'}">
+        <button type="button" onclick="onCheckinCardTap('${st.id}')" class="w-full p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition active:scale-[0.99] ${already ? 'bg-emerald-50/50 border-emerald-200' : 'bg-white border-slate-200/80 hover:border-brand-400'}">
           <div class="flex items-center gap-3 min-w-0">
             <div class="w-9 h-9 rounded-xl ${already ? 'bg-emerald-100 text-emerald-800' : 'bg-brand-50 text-brand-800'} font-extrabold text-xs flex flex-col items-center justify-center shrink-0">
               <span class="text-[8px] font-medium opacity-70 leading-none">เลขที่</span>
@@ -2434,8 +2704,9 @@
         updateNotificationBadge();
         showToast(`บันทึกมาสาย + รับขวด ${sub.studentName} (+${qty} ขวด) สำเร็จ`);
         renderCurrentPagePreserveScroll();
-        await dbPut('bottleSubmissions', sub);
-        await addAuditLog('SUBMIT_BOTTLE', 'BOTTLE_SUBMISSION', sub.id, `รับส่งขวด ${sub.studentName} จำนวน ${qty} ขวด (พร้อมบันทึกมาสาย)`);
+        lateAndBottleBusy = false; // ปล่อยให้บันทึกคนถัดไปได้ทันที ส่งขึ้นชีตเบื้องหลัง
+        Promise.resolve(dbPut('bottleSubmissions', sub)).catch(() => {});
+        Promise.resolve(addAuditLog('SUBMIT_BOTTLE', 'BOTTLE_SUBMISSION', sub.id, `รับส่งขวด ${sub.studentName} จำนวน ${qty} ขวด (พร้อมบันทึกมาสาย)`)).catch(() => {});
       } finally {
         lateAndBottleBusy = false;
       }
@@ -3567,6 +3838,7 @@
           <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div><div class="text-base font-extrabold text-slate-900">เลขที่ ${seatNo} • ${escapeHtml(st.prefix || '')}${escapeHtml(st.firstName)} ${escapeHtml(st.lastName)}</div><div class="text-xs text-slate-500 mt-0.5">รหัส ${escapeHtml(st.studentCode)} • ห้อง ${escapeHtml(getRoomLabel(st))}</div></div>
             <div class="flex items-center gap-2">
+              <button onclick="closeModal(); openStudentCardModal('${st.id}')" class="px-3 py-2 rounded-xl bg-slate-800 text-white text-xs font-bold">บัตร</button>
               <button onclick="closeModal(); openBottleSubmitModal('${st.id}')" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold">+ ส่งขวด</button>
               <button onclick="closeModal(); openGateConfirmModal('${st.id}')" class="px-3 py-2 rounded-xl bg-brand-700 text-white text-xs font-bold">+ มาสาย</button>
             </div>
@@ -4123,12 +4395,17 @@
           <div><h1 class="text-xl font-extrabold text-slate-900">รายงานและส่งออกเอกสาร</h1><p class="text-xs text-slate-500">ดูตัวอย่างรายงานก่อนส่งออก เป็นไฟล์ PDF (A4), Excel (.xlsx) และ CSV</p></div>
           <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">ประเภทรายงาน</label><select id="rep-type" onchange="onReportTypeChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white"><option value="student_summary">สรุปการมาสายและยอดขวดรายบุคคล</option><option value="pending_bottles">รายชื่อนักเรียนค้างส่งขวด</option><option value="late_log">ประวัติการบันทึกมาสายทั้งหมด</option><option value="roster">ใบรายชื่อนักเรียน (แยกตามห้อง)</option></select></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">ประเภทรายงาน</label><select id="rep-type" onchange="onReportTypeChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white"><option value="student_summary">สรุปการมาสายและยอดขวดรายบุคคล</option><option value="pending_bottles">รายชื่อนักเรียนค้างส่งขวด</option><option value="late_log">ประวัติการบันทึกมาสายทั้งหมด</option><option value="roster">ใบรายชื่อนักเรียน (แยกตามห้อง)</option><option value="id_cards">บัตรนักเรียน (QR สำหรับสแกน)</option></select></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับชั้น</label><select id="rep-grade" onchange="onReportFilterChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('')}</select></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">ห้องเรียน</label><select id="rep-room" onchange="onReportFilterChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกห้องเรียน</option>${roomOptionsHTML('')}</select></div>
               <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ตั้งแต่วันที่</label><input id="rep-from" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
               <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ถึงวันที่</label><input id="rep-to" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">แนวกระดาษ PDF</label><select id="rep-orient" onchange="onReportOrientChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="landscape" selected>A4 แนวนอน (แนะนำ)</option><option value="portrait">A4 แนวตั้ง</option></select></div>
+            </div>
+            <div id="rep-card-opts" class="hidden pt-3 border-t border-slate-100 space-y-2">
+              <div class="text-xs font-bold text-slate-700">ให้นักเรียนโหลดบัตรของตัวเอง</div>
+              <p class="text-[11px] text-slate-500">ส่งลิงก์นี้ให้นักเรียน (หรือทำเป็น QR ติดป้าย) นักเรียนพิมพ์รหัสหรือชื่อแล้วดาวน์โหลดบัตรเป็นรูปได้เอง ส่วนไฟล์ PDF ด้านล่างใช้พิมพ์บัตรทีละห้อง (10 ใบต่อ A4)</p>
+              <div class="flex gap-2"><input id="rep-card-link" type="text" readonly class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs bg-slate-50" /><button type="button" onclick="copyCardPortalLink()" class="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold shrink-0">คัดลอกลิงก์</button></div>
             </div>
             <div id="rep-roster-opts" class="hidden pt-3 border-t border-slate-100 space-y-3">
               <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -4295,6 +4572,9 @@
     function onReportTypeChange() {
       const isRoster = document.getElementById('rep-type').value === 'roster';
       document.getElementById('rep-roster-opts').classList.toggle('hidden', !isRoster);
+      const isCards = document.getElementById('rep-type').value === 'id_cards';
+      document.getElementById('rep-card-opts').classList.toggle('hidden', !isCards);
+      if (isCards) { document.getElementById('rep-orient').value = 'portrait'; document.getElementById('rep-card-link').value = cardPortalLink(); }
       if (isRoster) { document.getElementById('rep-orient').value = 'portrait'; document.getElementById('rep-roster-perpage').value = 45; renderRosterOptions(); }
       refreshReportPreviewIfOpen();
     }
@@ -4333,6 +4613,415 @@
       return { rooms, opts: readRosterOptions() };
     }
     function rosterFullName(st) { return `${st.prefix || ''}${st.firstName} ${st.lastName}`.trim(); }
+
+    /* =====================================================================
+       บัตรนักเรียน (QR) + สแกนบัตรเพื่อบันทึกมาสายเร็ว
+    ===================================================================== */
+    const QR_STUDENT_PREFIX = 'KMSTU:';
+    const qrDataUrlCache = new Map();
+    function qrDataUrl(text, size = 240) {
+      const key = `${size}|${text}`;
+      if (qrDataUrlCache.has(key)) return qrDataUrlCache.get(key);
+      let out = '';
+      try {
+        if (window.QRCode) {
+          const holder = document.createElement('div');
+          new QRCode(holder, { text, width: size, height: size, colorDark: '#000000', colorLight: '#ffffff', correctLevel: QRCode.CorrectLevel.M });
+          const cv = holder.querySelector('canvas');
+          if (cv) out = cv.toDataURL('image/png');
+        }
+      } catch (e) { console.warn('qr build failed', e); }
+      qrDataUrlCache.set(key, out);
+      return out;
+    }
+
+    // ขนาดบัตร 322x200 px (อัตราส่วนบัตรเครดิต) ใช้ทั้งแผ่น PDF และรูป PNG
+    function studentCardHTML(st, T, opts = {}) {
+      const school = escapeHtml(state.settings.schoolName || 'โรงเรียนคำม่วง');
+      const ay = getCurrentAY();
+      const year = ay.yearLabel || String(ay.displayName || '').split('/')[1] || '';
+      const qr = qrDataUrl(QR_STUDENT_PREFIX + st.studentCode, 240);
+      const seat = opts.seatNo ? ` • เลขที่ ${opts.seatNo}` : '';
+      const name = `${st.prefix || ''}${st.firstName} ${st.lastName}`.trim();
+      return `
+        <div class="id-card pdf-sarabun" style="width:322px;height:200px;box-sizing:border-box;border:1px solid ${T.ink ? '#000' : T.rule};border-radius:12px;overflow:hidden;background:#ffffff;color:${T.text};font-family:'Sarabun',sans-serif;display:flex;flex-direction:column;">
+          <div style="height:48px;flex:none;background:${T.headBg};color:${T.headText};${T.ink ? 'border-bottom:1px solid #000;' : ''}display:flex;align-items:center;gap:8px;padding:0 10px;">
+            ${reportLogoHTML(T, 32)}
+            <div style="min-width:0;line-height:1.25;">
+              <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${school}</div>
+              <div style="font-size:10px;font-weight:500;">บัตรประจำตัวนักเรียน • ปีการศึกษา ${escapeHtml(String(year))}</div>
+            </div>
+          </div>
+          <div style="flex:1;display:flex;align-items:center;gap:8px;padding:6px 10px;min-height:0;">
+            <div style="flex:1;min-width:0;line-height:1.3;">
+              <div style="font-size:15px;font-weight:700;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;">${escapeHtml(name)}</div>
+              <div style="font-size:11px;color:${T.muted};margin-top:4px;">เลขประจำตัว</div>
+              <div style="font-size:22px;font-weight:800;color:${T.accent};letter-spacing:1px;line-height:1.1;">${escapeHtml(String(st.studentCode))}</div>
+              <div style="font-size:11px;margin-top:4px;font-weight:600;">ห้อง ${escapeHtml(getRoomLabel(st))}${seat}</div>
+            </div>
+            ${qr ? `<img src="${qr}" alt="QR" style="width:100px;height:100px;flex:none;" />` : ''}
+          </div>
+          <div style="height:18px;flex:none;text-align:center;font-size:8.5px;color:${T.muted};line-height:18px;">สแกน QR เพื่อบันทึกการมาสาย • KM Smart Track</div>
+        </div>`;
+    }
+
+    // แผ่นบัตรสำหรับพิมพ์: A4 แนวตั้ง 10 ใบต่อแผ่น (2 x 5) แยกแผ่นตามห้อง
+    function buildIdCardSheetsHTML(data) {
+      const T = getReportTheme();
+      const seatMap = getStudentSeatNumberMap();
+      const byBase = new Map();
+      data.cards.forEach(st => { const b = getBaseRoom(st); if (!byBase.has(b)) byBase.set(b, []); byBase.get(b).push(st); });
+      const pages = [];
+      byBase.forEach((list, base) => {
+        sortByRoomOrder(list);
+        const total = Math.ceil(list.length / 10);
+        for (let i = 0; i < list.length; i += 10) pages.push({ base, list: list.slice(i, i + 10), ci: i / 10, total });
+      });
+      return pages.map((pg, pi) => `
+        <div class="report-page pdf-sarabun" data-name="${escapeHtml(safeFileName('บัตรนักเรียน_' + pg.base + '_หน้า' + (pg.ci + 1)))}" style="background:#ffffff;box-sizing:border-box;padding:8px 24px;height:1060px;overflow:hidden;${pi < pages.length - 1 ? 'page-break-after:always;' : ''}">
+          <div style="display:grid;grid-template-columns:322px 322px;gap:6px 12px;justify-content:center;align-content:start;">
+            ${pg.list.map(st => studentCardHTML(st, T, { seatNo: seatMap.get(st.id) })).join('')}
+          </div>
+        </div>`).join('');
+    }
+
+    async function captureStudentCardCanvas(st) {
+      if (!window.html2pdf) throw new Error('ไม่พบตัวสร้างรูปภาพ กรุณารีเฟรชหน้าเว็บ');
+      try { if (document.fonts) { await Promise.all(['400', '700'].map(w => document.fonts.load(w + ' 16px "Sarabun"'))); await document.fonts.ready; } } catch (e) {}
+      const holder = document.createElement('div');
+      holder.style.cssText = 'position:fixed;left:-10000px;top:0;background:#fff;';
+      holder.innerHTML = studentCardHTML(st, REPORT_THEMES.color, { seatNo: getStudentSeatNumberMap().get(st.id) });
+      document.body.appendChild(holder);
+      try {
+        await new Promise(r => setTimeout(r, 200));
+        return await html2pdf().set({ html2canvas: { scale: 3, useCORS: true, backgroundColor: '#ffffff', logging: false } }).from(holder.firstElementChild).toCanvas().get('canvas');
+      } finally { holder.remove(); }
+    }
+    async function studentCardFile(studentId) {
+      const st = state.students.find(x => x.id === studentId);
+      if (!st) throw new Error('ไม่พบนักเรียน');
+      const canvas = await captureStudentCardCanvas(st);
+      const blob = await new Promise((resolve, reject) => canvas.toBlob(b => b ? resolve(b) : reject(new Error('สร้างรูปไม่สำเร็จ')), 'image/png'));
+      return new File([blob], `${safeFileName('บัตรนักเรียน_' + st.studentCode + '_' + st.firstName)}.png`, { type: 'image/png' });
+    }
+    async function downloadStudentCardPNG(studentId) {
+      try {
+        showToast('กำลังสร้างรูปบัตร...', 'info');
+        const file = await studentCardFile(studentId);
+        const url = URL.createObjectURL(file);
+        const a = document.createElement('a'); a.href = url; a.download = file.name;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+        showToast('ดาวน์โหลดรูปบัตรเรียบร้อยแล้ว');
+      } catch (err) { showToast('สร้างรูปบัตรไม่สำเร็จ: ' + err.message, 'error'); }
+    }
+    async function shareStudentCard(studentId) {
+      try {
+        const file = await studentCardFile(studentId);
+        if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'บัตรนักเรียน' }); return; }
+        showToast('เครื่องนี้ไม่รองรับการแชร์ ใช้ปุ่มดาวน์โหลดแทน', 'warning');
+      } catch (err) { if (!err || err.name !== 'AbortError') showToast('แชร์ไม่สำเร็จ: ' + (err && err.message), 'error'); }
+    }
+    function openStudentCardModal(studentId) {
+      const st = state.students.find(x => x.id === studentId);
+      if (!st) return;
+      openModal('บัตรนักเรียน', `
+        <div class="space-y-4">
+          <div class="flex justify-center overflow-x-auto pb-1">${studentCardHTML(st, REPORT_THEMES.color, { seatNo: getStudentSeatNumber(st.id) })}</div>
+          <div class="grid grid-cols-2 gap-2">
+            <button onclick="downloadStudentCardPNG('${st.id}')" class="py-3 rounded-2xl bg-brand-700 text-white text-sm font-bold">ดาวน์โหลดรูป PNG</button>
+            <button onclick="shareStudentCard('${st.id}')" class="py-3 rounded-2xl bg-slate-100 text-slate-800 text-sm font-bold">แชร์ / บันทึกลงรูปภาพ</button>
+          </div>
+          <p class="text-[11px] text-slate-400 text-center">QR บนบัตรใช้สแกนที่หน้าบันทึกการมาสาย</p>
+        </div>
+      `, 'max-w-sm');
+    }
+    function cardPortalLink() { return `${window.location.origin}${window.location.pathname}?mode=card`; }
+    function copyCardPortalLink() {
+      const v = cardPortalLink();
+      (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => showToast('คัดลอกลิงก์แล้ว'), () => showToast(v, 'info'));
+    }
+
+    /* ---------- พอร์ทัลให้นักเรียนโหลดบัตรเอง (?mode=card) ---------- */
+    async function initStudentCardPortal() {
+      document.getElementById('login-view').classList.add('hidden');
+      document.getElementById('app-shell').classList.add('hidden');
+      document.getElementById('student-qr-view').classList.remove('hidden');
+      const chip = document.getElementById('qr-portal-chip');
+      if (chip) chip.innerHTML = '<i data-lucide="id-card" class="w-3 h-3"></i> ดาวน์โหลดบัตรนักเรียน';
+      const title = document.getElementById('qr-portal-title');
+      if (title) title.textContent = 'บัตรนักเรียน • KM Smart Track';
+      scrollToTopNow();
+      await loadLocalDataIntoState();
+      applyQRPortalBranding();
+      renderStudentCardPortal();
+      if (getGasApiUrl()) { await loadAllData(false); applyQRPortalBranding(); renderStudentCardPortal(); }
+    }
+    function renderStudentCardPortal() {
+      const body = document.getElementById('qr-portal-body');
+      if (!body) return;
+      const cur = document.getElementById('cp-search')?.value || '';
+      body.innerHTML = `
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-slate-700 mb-1.5">พิมพ์รหัสนักเรียน หรือชื่อ</label>
+            <input id="cp-search" type="search" value="${escapeHtml(cur)}" oninput="cardPortalSearch(this.value)" placeholder="เช่น 14463 หรือ กรวิชญ์" class="w-full px-4 py-3 rounded-2xl border border-slate-200 text-base" />
+          </div>
+          <div id="cp-results" class="space-y-2"></div>
+          <div id="cp-card"></div>
+        </div>`;
+      refreshIcons();
+      if (cur) cardPortalSearch(cur);
+    }
+    function cardPortalSearch(q) {
+      const box = document.getElementById('cp-results');
+      if (!box) return;
+      const t = String(q || '').trim().toLowerCase();
+      document.getElementById('cp-card').innerHTML = '';
+      if (t.length < 2) { box.innerHTML = '<div class="p-4 text-center text-xs text-slate-400">พิมพ์อย่างน้อย 2 ตัวอักษร</div>'; return; }
+      const list = state.students.filter(s => s.status !== 'INACTIVE' && (String(s.studentCode).toLowerCase().includes(t) || `${s.firstName} ${s.lastName}`.toLowerCase().includes(t))).slice(0, 8);
+      if (!list.length) { box.innerHTML = '<div class="p-4 text-center text-xs text-slate-400">ไม่พบนักเรียน</div>'; return; }
+      box.innerHTML = list.map(s => `<button type="button" onclick="cardPortalShow('${s.id}')" class="w-full p-3 rounded-2xl border border-slate-200 bg-white text-left active:scale-[0.99]"><div class="text-sm font-bold text-slate-900">${escapeHtml(s.prefix || '')}${escapeHtml(s.firstName)} ${escapeHtml(s.lastName)}</div><div class="text-[11px] text-slate-500">รหัส ${escapeHtml(s.studentCode)} • ห้อง ${escapeHtml(getRoomLabel(s))}</div></button>`).join('');
+      if (list.length === 1) cardPortalShow(list[0].id);
+    }
+    function cardPortalShow(studentId) {
+      const st = state.students.find(x => x.id === studentId);
+      if (!st) return;
+      document.getElementById('cp-results').innerHTML = '';
+      document.getElementById('cp-card').innerHTML = `
+        <div class="space-y-3">
+          <div class="flex justify-center overflow-x-auto pb-1">${studentCardHTML(st, REPORT_THEMES.color, { seatNo: getStudentSeatNumber(st.id) })}</div>
+          <button onclick="downloadStudentCardPNG('${st.id}')" class="w-full py-3.5 rounded-2xl hero-red-gradient text-white text-sm font-extrabold">ดาวน์โหลดรูปบัตร (PNG)</button>
+          <button onclick="shareStudentCard('${st.id}')" class="w-full py-3 rounded-2xl bg-slate-100 text-slate-800 text-sm font-bold">แชร์ / บันทึกลงรูปภาพ</button>
+          <button onclick="document.getElementById('cp-card').innerHTML='';cardPortalSearch(document.getElementById('cp-search').value)" class="w-full py-2 text-xs text-slate-500">ค้นหาคนอื่น</button>
+        </div>`;
+      refreshIcons();
+    }
+
+    /* ---------- บันทึกมาสายแบบเร็ว (ไม่ผ่านหน้าต่างยืนยัน) ---------- */
+    function isQuickMode() { try { return localStorage.getItem('kmst_quick_checkin') === '1'; } catch (e) { return false; } }
+    function toggleQuickMode() {
+      try { localStorage.setItem('kmst_quick_checkin', isQuickMode() ? '0' : '1'); } catch (e) {}
+      renderCurrentPagePreserveScroll();
+      showToast(isQuickMode() ? 'เปิดโหมดแตะบันทึกเร็ว: แตะชื่อแล้วบันทึกทันที มีปุ่มยกเลิกให้ 6 วินาที' : 'ปิดโหมดแตะบันทึกเร็ว', 'info');
+    }
+    // บันทึกมาสาย + นับว่าส่งขวด/ขยะครบตามเกณฑ์ ทันที ไม่รอเซิร์ฟเวอร์
+    function quickRecordLate(studentId) {
+      const st = state.students.find(x => x.id === studentId);
+      if (!st) return { status: 'notfound' };
+      const ay = getCurrentAY();
+      const lateDate = state.checkinDate;
+      if (state.settings.preventDuplicateSameDay && state.lateRecords.some(r => r.studentId === studentId && r.lateDate === lateDate && r.status === 'ACTIVE')) return { status: 'dup', st };
+      const activeRule = getActiveRule();
+      const count = getStudentStats(studentId, ay.id).lateCount + 1;
+      const calc = calculateBottlesByRule(count, activeRule);
+      const nowParts = getBangkokDateParts();
+      const name = `${st.prefix || ''}${st.firstName} ${st.lastName}`;
+      const rec = {
+        id: uid('late'), studentId: st.id, studentCode: st.studentCode, studentName: name,
+        gradeLevel: st.gradeLevel || '', classroom: st.classroom || '', subgroup: st.subgroup || '',
+        academicYearId: ay.id, lateDate, lateTime: nowParts.timeStr,
+        cumulativeCountSnapshot: count, ruleVersionId: activeRule.id, calculatedBottlesSnapshot: calc,
+        recordedById: state.currentUser.id, recordedByName: state.currentUser.fullName,
+        notes: '', status: 'ACTIVE', voidReason: '', voidedBy: '', voidedAt: '', recordedAt: nowParts.iso
+      };
+      state.lateRecords.unshift(rec);
+      let sub = null;
+      const qty = getStudentStats(studentId, ay.id).remainingBottles;
+      if (qty > 0) {
+        sub = {
+          id: uid('bsub'), studentId: st.id, studentCode: st.studentCode, studentName: name,
+          academicYearId: ay.id, quantity: qty, notes: 'ส่งขวด/เก็บขยะพร้อมบันทึกมาสาย', isOverride: false,
+          receivedById: state.currentUser.id, receivedByName: state.currentUser.fullName,
+          status: 'ACTIVE', voidReason: '', voidedBy: '', submittedAt: nowParts.iso
+        };
+        state.bottleSubmissions.unshift(sub);
+      }
+      updateNotificationBadge();
+      // ส่งขึ้นชีตเบื้องหลัง ไม่รอ
+      Promise.resolve(dbPut('lateRecords', rec)).catch(() => {});
+      if (sub) Promise.resolve(dbPut('bottleSubmissions', sub)).catch(() => {});
+      Promise.resolve(addAuditLog('CREATE_LATE', 'LATE_RECORD', rec.id, `บันทึกมาสาย ${name} (ครั้งที่ ${count}, เกณฑ์ ${calc} ขวด)${sub ? ` และรับขวด ${qty}` : ''}`)).catch(() => {});
+      return { status: 'ok', st, rec, sub, count, qty: sub ? sub.quantity : 0, name };
+    }
+    function undoQuickRecord(lateId, subId) {
+      const who = state.currentUser ? state.currentUser.fullName : '';
+      const iso = getBangkokDateParts().iso;
+      const rec = state.lateRecords.find(r => r.id === lateId);
+      if (rec && rec.status === 'ACTIVE') {
+        rec.status = 'VOIDED'; rec.voidReason = 'ยกเลิกทันที (บันทึกผิด)'; rec.voidedBy = who; rec.voidedAt = iso;
+        Promise.resolve(dbPut('lateRecords', rec)).catch(() => {});
+        Promise.resolve(addAuditLog('VOID_LATE', 'LATE_RECORD', rec.id, `ยกเลิกทันที ${rec.studentName}`)).catch(() => {});
+      }
+      const sub = subId ? state.bottleSubmissions.find(x => x.id === subId) : null;
+      if (sub && sub.status === 'ACTIVE') {
+        sub.status = 'VOIDED'; sub.voidReason = 'ยกเลิกทันที (บันทึกผิด)'; sub.voidedBy = who;
+        Promise.resolve(dbPut('bottleSubmissions', sub)).catch(() => {});
+      }
+      updateNotificationBadge();
+      renderCurrentPagePreserveScroll();
+      showToast('ยกเลิกรายการแล้ว', 'info');
+    }
+    let undoBarTimer = null;
+    function showUndoBar(text, onUndo) {
+      let el = document.getElementById('undo-bar');
+      if (!el) {
+        el = document.createElement('div');
+        el.id = 'undo-bar';
+        el.className = 'fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 sm:w-96 bottom-24 z-[90] px-4 py-3 rounded-2xl bg-slate-900 text-white shadow-2xl flex items-center gap-3 text-sm';
+        document.body.appendChild(el);
+      }
+      el.innerHTML = `<span class="flex-1 min-w-0 truncate">${escapeHtml(text)}</span><button type="button" id="undo-btn" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold shrink-0">ยกเลิก</button>`;
+      el.classList.remove('hidden');
+      document.getElementById('undo-btn').onclick = () => { clearTimeout(undoBarTimer); el.classList.add('hidden'); onUndo(); };
+      clearTimeout(undoBarTimer);
+      undoBarTimer = setTimeout(() => el.classList.add('hidden'), 6000);
+    }
+    function onCheckinCardTap(studentId) {
+      const already = state.lateRecords.some(r => r.studentId === studentId && r.status === 'ACTIVE' && r.lateDate === state.checkinDate);
+      if (!isQuickMode() || already) return openGateConfirmModal(studentId);
+      const res = quickRecordLate(studentId);
+      if (res.status !== 'ok') return showToast('บันทึกไม่สำเร็จ', 'warning');
+      renderCurrentPagePreserveScroll();
+      showUndoBar(`✓ ${res.name} (ครั้งที่ ${res.count})`, () => undoQuickRecord(res.rec.id, res.sub && res.sub.id));
+    }
+
+    /* ---------- สแกนบัตรด้วยกล้อง ---------- */
+    const scanner = { stream: null, running: false, timer: null, detector: null, canvas: null, lastText: '', lastAt: 0, recent: [] };
+    let jsQRPromise = null;
+    function loadJsQR() {
+      if (window.jsQR) return Promise.resolve();
+      if (jsQRPromise) return jsQRPromise;
+      jsQRPromise = new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.min.js';
+        sc.onload = () => resolve();
+        sc.onerror = () => { jsQRPromise = null; reject(new Error('โหลดตัวอ่าน QR ไม่สำเร็จ')); };
+        document.head.appendChild(sc);
+      });
+      return jsQRPromise;
+    }
+    function scanFeedback(ok) {
+      try { if (navigator.vibrate) navigator.vibrate(ok ? 60 : [60, 40, 60]); } catch (e) {}
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        scanner.audio = scanner.audio || new AC();
+        const o = scanner.audio.createOscillator(), g = scanner.audio.createGain();
+        o.frequency.value = ok ? 880 : 300; g.gain.value = 0.08;
+        o.connect(g); g.connect(scanner.audio.destination);
+        o.start(); o.stop(scanner.audio.currentTime + (ok ? 0.09 : 0.25));
+      } catch (e) {}
+    }
+    function setScanStatus(text, kind) {
+      const el = document.getElementById('scan-status');
+      if (!el) return;
+      el.textContent = text;
+      el.className = 'text-center text-sm font-bold px-3 py-2 rounded-xl ' + (kind === 'ok' ? 'bg-emerald-100 text-emerald-800' : kind === 'warn' ? 'bg-amber-100 text-amber-800' : kind === 'err' ? 'bg-red-100 text-red-700' : 'bg-slate-100 text-slate-600');
+    }
+    function renderScanRecent() {
+      const box = document.getElementById('scan-recent');
+      if (!box) return;
+      box.innerHTML = scanner.recent.length === 0 ? '<div class="text-center text-xs text-slate-400 py-2">ยังไม่มีรายการที่สแกน</div>'
+        : scanner.recent.slice(0, 6).map(r => `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl ${r.undone ? 'bg-slate-50 opacity-60' : 'bg-emerald-50'} border border-slate-200/70">
+            <div class="min-w-0"><div class="text-xs font-bold text-slate-900 truncate ${r.undone ? 'line-through' : ''}">${escapeHtml(r.name)}</div><div class="text-[10px] text-slate-500">ครั้งที่ ${r.count} • ${escapeHtml(r.time)}</div></div>
+            ${r.undone ? '<span class="text-[10px] text-slate-400">ยกเลิกแล้ว</span>' : `<button type="button" onclick="undoScanRecord('${r.rec}')" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600 shrink-0">ยกเลิก</button>`}
+          </div>`).join('');
+    }
+    function undoScanRecord(lateId) {
+      const item = scanner.recent.find(r => r.rec === lateId);
+      if (!item || item.undone) return;
+      item.undone = true;
+      undoQuickRecord(item.rec, item.sub);
+      renderScanRecent();
+    }
+    function handleScannedText(raw) {
+      const text = String(raw || '').trim();
+      if (!text) return;
+      const now = Date.now();
+      if (text === scanner.lastText && now - scanner.lastAt < 2500) return;
+      scanner.lastText = text; scanner.lastAt = now;
+      let code = '';
+      if (text.startsWith(QR_STUDENT_PREFIX)) code = text.slice(QR_STUDENT_PREFIX.length).trim();
+      else if (/^\d{4,8}$/.test(text)) code = text;
+      if (!code) { scanFeedback(false); return setScanStatus('QR นี้ไม่ใช่บัตรนักเรียน', 'err'); }
+      const st = state.students.find(s => s.status !== 'INACTIVE' && String(s.studentCode) === code);
+      if (!st) { scanFeedback(false); return setScanStatus(`ไม่พบรหัส ${code} ในระบบ`, 'err'); }
+      const res = quickRecordLate(st.id);
+      if (res.status === 'dup') { scanFeedback(false); return setScanStatus(`${st.firstName} ${st.lastName}: บันทึกไปแล้ววันนี้`, 'warn'); }
+      if (res.status !== 'ok') { scanFeedback(false); return setScanStatus('บันทึกไม่สำเร็จ', 'err'); }
+      scanFeedback(true);
+      setScanStatus(`✓ ${res.name} (ครั้งที่ ${res.count})${res.qty ? ` • ครบเกณฑ์ ${res.qty} ขวด` : ''}`, 'ok');
+      scanner.recent.unshift({ name: res.name, count: res.count, time: getBangkokDateParts().timeStr, rec: res.rec.id, sub: res.sub ? res.sub.id : '' });
+      renderScanRecent();
+    }
+    async function scanTick() {
+      if (!scanner.running) return;
+      const v = document.getElementById('scan-video');
+      if (v && v.readyState >= 2 && v.videoWidth) {
+        let text = '';
+        try {
+          if (scanner.detector) {
+            const found = await scanner.detector.detect(v);
+            text = found && found[0] ? found[0].rawValue : '';
+          } else if (window.jsQR) {
+            const c = scanner.canvas || (scanner.canvas = document.createElement('canvas'));
+            const w = Math.min(640, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth);
+            c.width = w; c.height = h;
+            const ctx = c.getContext('2d', { willReadFrequently: true });
+            ctx.drawImage(v, 0, 0, w, h);
+            const img = ctx.getImageData(0, 0, w, h);
+            const r = window.jsQR(img.data, w, h, { inversionAttempts: 'dontInvert' });
+            text = r ? r.data : '';
+          }
+        } catch (e) {}
+        if (text) handleScannedText(text);
+      }
+      scanner.timer = setTimeout(scanTick, 130);
+    }
+    function stopQrScanner() {
+      scanner.running = false;
+      clearTimeout(scanner.timer);
+      if (scanner.stream) { scanner.stream.getTracks().forEach(t => t.stop()); scanner.stream = null; }
+    }
+    async function openCheckinScanner() {
+      if (!state.currentUser || isViewer()) return;
+      scanner.recent = []; scanner.lastText = ''; scanner.lastAt = 0;
+      openModal('สแกนบัตรนักเรียน', `
+        <div class="space-y-3">
+          <div class="relative rounded-2xl overflow-hidden bg-black aspect-[4/3]">
+            <video id="scan-video" class="w-full h-full object-cover" playsinline muted></video>
+            <div class="absolute inset-0 flex items-center justify-center pointer-events-none"><div class="w-1/2 aspect-square rounded-2xl border-4 border-white/80 shadow-[0_0_0_9999px_rgba(0,0,0,0.25)]"></div></div>
+          </div>
+          <div id="scan-status" class="text-center text-sm font-bold px-3 py-2 rounded-xl bg-slate-100 text-slate-600">กำลังเปิดกล้อง...</div>
+          <div class="flex gap-2">
+            <input id="scan-manual" type="text" inputmode="numeric" placeholder="หรือพิมพ์รหัสนักเรียน แล้วกด Enter" onkeydown="if(event.key==='Enter'){handleScannedText(this.value);this.value='';}" class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" />
+            <button type="button" onclick="const i=document.getElementById('scan-manual');handleScannedText(i.value);i.value='';" class="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">บันทึก</button>
+          </div>
+          <div id="scan-recent" class="space-y-1.5"></div>
+          <p class="text-[11px] text-slate-400 text-center">สแกนแล้วระบบบันทึกมาสายและนับขวด/ขยะครบเกณฑ์ให้ทันที ผิดกดยกเลิกได้</p>
+        </div>
+      `, 'max-w-md');
+      renderScanRecent();
+      try {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('เบราว์เซอร์นี้ไม่รองรับกล้อง');
+        scanner.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+        const v = document.getElementById('scan-video');
+        if (!v) { stopQrScanner(); return; }
+        v.srcObject = scanner.stream;
+        await v.play();
+        scanner.detector = null;
+        if ('BarcodeDetector' in window) { try { scanner.detector = new BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { scanner.detector = null; } }
+        if (!scanner.detector) await loadJsQR();
+        scanner.running = true;
+        setScanStatus('ส่องบัตรให้ QR อยู่ในกรอบ', 'idle');
+        scanTick();
+      } catch (err) {
+        stopQrScanner();
+        setScanStatus('เปิดกล้องไม่ได้: ' + (err && err.message ? err.message : err) + ' (ยังพิมพ์รหัสนักเรียนด้านล่างได้)', 'err');
+      }
+    }
 
     /* ---------- ธีมเอกสาร PDF/รูป: ม่วง (ปกติ) หรือ ขาว-ดำ ประหยัดหมึก ---------- */
     const REPORT_THEMES = {
@@ -4520,7 +5209,7 @@
       const school = state.settings.schoolName || 'โรงเรียนคำม่วง';
       const blank = opts.blankCols;
       const line = T.ink ? '#000' : '#a78bfa';
-      const th = `border:1px solid ${T.ink ? '#000' : T.headBorder};background:${T.headBg};color:${T.headText};font-weight:700;padding:0 3px;`;
+      const th = `border-right:1px solid ${line};border-bottom:1px solid ${line};background:${T.headBg};color:${T.headText};font-weight:700;padding:0 3px;`;
       const slot = (a, w) => `<span style="display:inline-block;min-width:${a ? 0 : w}px;padding:0 8px;border-bottom:1px dotted ${T.text};text-align:center;">${a ? escapeHtml(a) : '&nbsp;'}</span>`;
       const logo = opts.showLogo ? reportLogoHTML(T, 64) : '';
       const bases = buildRosterBases(data);
@@ -4548,7 +5237,7 @@
             </div>
             ${opts.showLogo ? '<div style="width:64px;flex:none;"></div>' : ''}
           </div>
-          <table style="width:100%;border-collapse:collapse;table-layout:fixed;font-size:${fs}px;border:1px solid ${line};">
+          <table style="width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:${fs}px;border-top:1px solid ${line};border-left:1px solid ${line};">
             <colgroup><col style="width:40px"><col style="width:78px"><col>${'<col style="width:24px">'.repeat(blank)}<col style="width:84px"></colgroup>
             <thead><tr style="height:${THEAD_H}px;">
               <th style="${th}text-align:center;">เลขที่</th>
@@ -4559,10 +5248,10 @@
             </tr></thead>
             <tbody>
               ${pg.rows.map((r, ri) => {
-                if (r.type === 'divider') return `<tr style="height:${rowH}px;background:${T.ink ? '#ffffff' : T.zebra};"><td colspan="${cols}" style="border:1px solid ${line};padding:0 10px;text-align:left;font-weight:700;line-height:1.1;">${escapeHtml(r.text)}</td></tr>`;
-                if (r.type === 'total') return `<tr style="height:${rowH}px;"><td style="border-left:1px solid ${line};${cell}"></td><td style="${cell}"></td><td style="${cell}padding:0 8px;text-align:left;font-weight:700;line-height:1.1;white-space:nowrap;overflow:hidden;">${escapeHtml(r.text)}</td>${('<td style="' + cell + '"></td>').repeat(blank)}<td style="${cell}"></td></tr>`;
+                if (r.type === 'divider') return `<tr style="height:${rowH}px;background:${T.ink ? '#ffffff' : T.zebra};"><td colspan="${cols}" style="border-right:1px solid ${line};border-bottom:1px solid ${line};padding:0 10px;text-align:left;font-weight:700;line-height:1.1;">${escapeHtml(r.text)}</td></tr>`;
+                if (r.type === 'total') return `<tr style="height:${rowH}px;"><td style="${cell}"></td><td style="${cell}"></td><td style="${cell}padding:0 8px;text-align:left;font-weight:700;line-height:1.1;white-space:nowrap;overflow:hidden;">${escapeHtml(r.text)}</td>${('<td style="' + cell + '"></td>').repeat(blank)}<td style="${cell}"></td></tr>`;
                 return `<tr style="height:${rowH}px;background:${zebraFlags[ri] && !T.ink ? T.zebra : '#ffffff'};">
-                    <td style="border-left:1px solid ${line};${cell}padding:0 3px;text-align:center;line-height:1.1;overflow:hidden;">${r.no}</td>
+                    <td style="${cell}padding:0 3px;text-align:center;line-height:1.1;overflow:hidden;">${r.no}</td>
                     <td style="${cell}padding:0 3px;text-align:center;line-height:1.1;overflow:hidden;">${escapeHtml(String(r.st.studentCode))}</td>
                     <td style="${cell}padding:0 8px;text-align:left;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(rosterFullName(r.st))}</td>
                     ${('<td style="' + cell + '"></td>').repeat(blank)}
@@ -4588,8 +5277,8 @@
       const today = formatThaiDate(getBangkokDateParts().dateStr);
       const ayName = getCurrentAY().displayName;
       const blank = opts.blankCols;
-      const th = `border:1px solid ${T.headBorder};background:${T.headBg};color:${T.headText};font-weight:700;padding:0 4px;`;
-      const td = `border:1px solid ${T.border};padding:0 4px;overflow:hidden;line-height:1.1;`;
+      const th = `border-right:1px solid ${T.headBorder};border-bottom:1px solid ${T.headBorder};background:${T.headBg};color:${T.headText};font-weight:700;padding:0 4px;`;
+      const td = `border-right:1px solid ${T.border};border-bottom:1px solid ${T.border};padding:0 4px;overflow:hidden;line-height:1.1;`;
       const pages = planRosterPages(buildRosterBases(data), opts, avail);
       return pages.map((pg, pi) => {
         const b = pg.b;
@@ -4600,7 +5289,7 @@
         <div class="report-page pdf-sarabun" data-name="${escapeHtml(safeFileName('รายชื่อนักเรียน_' + b.base + '_หน้า' + (pg.ci + 1)))}" style="background:#ffffff;color:${T.text};font-family:'Sarabun',sans-serif;padding:${PAD_Y}px 24px;box-sizing:border-box;height:${pageH}px;overflow:hidden;${pi < pages.length - 1 ? 'page-break-after:always;' : ''}">
           ${reportHeaderHTML(T, title, subtitle, { showLogo: opts.showLogo, height: HEADER_H })}
           ${reportMetaHTML(T, [['ปีการศึกษา', ayName], ['จำนวนนักเรียน', `${b.counts.all} คน`], ['พิมพ์เมื่อ', today], ['หน้าที่', `${pg.ci + 1} / ${pg.total}`]], META_H)}
-          <table style="width:100%;border-collapse:collapse;font-size:${fs}px;table-layout:fixed;">
+          <table style="width:100%;border-collapse:separate;border-spacing:0;font-size:${fs}px;table-layout:fixed;border-top:1px solid ${T.headBorder};border-left:1px solid ${T.headBorder};">
             <colgroup><col style="width:52px"><col style="width:150px"><col>${'<col style="width:54px">'.repeat(blank)}</colgroup>
             <thead><tr style="height:${THEAD_H}px;">
               <th style="${th}text-align:center;">เลขที่</th>
@@ -4690,7 +5379,7 @@
       if (pages.length === 0) pages = [paper.firstElementChild || paper];
       const out = [];
       for (const el of pages) {
-        const canvas = await html2pdf().set({ html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, logging: false } }).from(el).toCanvas().get('canvas');
+        const canvas = await html2pdf().set({ html2canvas: { scale: 3, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, logging: false } }).from(el).toCanvas().get('canvas');
         out.push({ name: el.dataset.name || `รายงาน_${getBangkokDateParts().dateStr}`, canvas });
       }
       return out;
@@ -4757,8 +5446,15 @@
       const ay = getCurrentAY(), type = document.getElementById('rep-type').value;
       const grade = document.getElementById('rep-grade').value, room = document.getElementById('rep-room').value;
       const from = document.getElementById('rep-from').value, to = document.getElementById('rep-to').value;
-      let title = '', headers = [], rows = [], rosterData = null;
-      if (type === 'roster') {
+      let title = '', headers = [], rows = [], rosterData = null, cardList = null;
+      if (type === 'id_cards') {
+        const seatMapC = getStudentSeatNumberMap();
+        cardList = state.students.filter(st => st.status !== 'INACTIVE').filter(st => !grade || st.gradeLevel === grade).filter(st => roomMatches(st, room))
+          .sort((a, b) => getBaseRoom(a).localeCompare(getBaseRoom(b), 'th', { numeric: true }));
+        title = 'บัตรนักเรียน';
+        headers = ['ห้องเรียน', 'เลขที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล'];
+        rows = cardList.map(st => [getRoomLabel(st), seatMapC.get(st.id) || '', String(st.studentCode), rosterFullName(st)]);
+      } else if (type === 'roster') {
         rosterData = buildRosterData();
         title = 'ใบรายชื่อนักเรียน';
         headers = ['ห้องเรียน', 'เลขที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล'];
@@ -4780,11 +5476,12 @@
           .sort((a, b) => getRoomLabel(a.st).localeCompare(getRoomLabel(b.st), 'th', { numeric: true }) || String(a.st.studentCode || '').localeCompare(String(b.st.studentCode || ''), undefined, { numeric: true }))
           .map(x => [x.seatNo, String(x.st.studentCode), `${x.st.prefix || ''}${x.st.firstName} ${x.st.lastName}`, getRoomLabel(x.st), x.lateCount, x.requiredBottles, x.submittedBottles, x.remainingBottles, x.bottleStatusLabel]);
       }
-      return { title, headers, rows, type, grade, room, from, to, ay, roster: rosterData };
+      return { title, headers, rows, type, grade, room, from, to, ay, roster: rosterData, cards: cardList };
     }
 
     function buildReportDocumentHTML(data) {
       if (data.type === 'roster') return buildRosterDocumentHTML(data);
+      if (data.type === 'id_cards') return buildIdCardSheetsHTML(data);
       const { title, rows, type, grade, room, from, to, ay } = data;
       const T = getReportTheme();
       const todayThai = formatThaiDate(getBangkokDateParts().dateStr);
@@ -4797,8 +5494,8 @@
       const roomText = room || 'ทุกห้องเรียน';
       const school = state.settings.schoolName || 'โรงเรียนคำม่วง';
 
-      const th = (align, extra = '', pad = '8px 6px') => `border:1px solid ${T.headBorder};padding:${pad};background:${T.headBg};color:${T.headText};text-align:${align};font-weight:700;${extra}`;
-      const td = (align, color, extra = '', pad = '6px') => `border:1px solid ${T.border};padding:${pad};text-align:${align};color:${T.ink ? '#000' : color};${extra}`;
+      const th = (align, extra = '', pad = '8px 6px') => `border-right:1px solid ${T.headBorder};border-bottom:1px solid ${T.headBorder};padding:${pad};background:${T.headBg};color:${T.headText};text-align:${align};font-weight:700;${extra}`;
+      const td = (align, color, extra = '', pad = '6px') => `border-right:1px solid ${T.border};border-bottom:1px solid ${T.border};padding:${pad};text-align:${align};color:${T.ink ? '#000' : color};${extra}`;
       const bgOf = idx => (idx % 2 === 1 ? T.zebra : '#ffffff');
 
       let tableHeadHTML = '';
@@ -4839,7 +5536,7 @@
             <th rowspan="2" style="${th('center', 'width:74px;', '7px 8px')}">รหัส</th>
             <th rowspan="2" style="${th('left', '', '7px 10px')}">ชื่อ - นามสกุล</th>
             <th rowspan="2" style="${th('center', 'width:78px;', '7px 8px')}">ห้องเรียน</th>
-            <th colspan="4" style="border:1px solid ${T.headBorder};padding:6px 8px;background:${T.headBg2};color:${T.headText};text-align:center;font-weight:700;">รายละเอียดการมาสายและเครดิตขวด</th>
+            <th colspan="4" style="border-right:1px solid ${T.headBorder};border-bottom:1px solid ${T.headBorder};padding:6px 8px;background:${T.headBg2};color:${T.headText};text-align:center;font-weight:700;">รายละเอียดการมาสายและเครดิตขวด</th>
             <th rowspan="2" style="${th('center', 'width:96px;', '7px 8px')}">สถานะ</th>
           </tr>
           <tr>
@@ -4876,7 +5573,7 @@
           ${reportHeaderHTML(T, title, `สภานักเรียน${school} อำเภอคำม่วง จังหวัดกาฬสินธุ์`)}
           ${reportMetaHTML(T, [['วันที่', dateRangeText], ['ระดับชั้น', gradeText], ['ห้องเรียน', roomText], ['ปีการศึกษา', ay.displayName], ['พิมพ์เมื่อ', todayThai], ['ทั้งหมด', `${rows.length} รายการ`]])}
 
-          <table style="width:100%;border-collapse:collapse;font-size:11px;">
+          <table style="width:100%;border-collapse:separate;border-spacing:0;font-size:11px;border-top:1px solid ${T.headBorder};border-left:1px solid ${T.headBorder};">
             <thead style="display:table-header-group;">
               ${tableHeadHTML}
             </thead>
@@ -4940,7 +5637,7 @@
         if (!window.html2pdf) return showToast('ไม่สามารถโหลดตัวสร้างไฟล์ PDF ได้ กรุณารีเฟรชหน้าเว็บ', 'error');
         const orient = document.getElementById('rep-orient').value;
         const todayThai = formatThaiDate(getBangkokDateParts().dateStr);
-        const fileName = data.type === 'roster' ? `${rosterFileBase(data)}.pdf` : `รายงานการมาสายของนักเรียน_${todayThai.replace(/\s+/g, '_')}.pdf`;
+        const fileName = data.type === 'id_cards' ? `บัตรนักเรียน_${safeFileName(data.room || data.grade || 'ทุกห้อง')}.pdf` : data.type === 'roster' ? `${rosterFileBase(data)}.pdf` : `รายงานการมาสายของนักเรียน_${todayThai.replace(/\s+/g, '_')}.pdf`;
 
         // แสดงตัวอย่างกระดาษจริงบนหน้าจอก่อน แล้วจับภาพจาก element ที่มองเห็นได้จริง (แก้ปัญหา PDF หน้าขาวบน iPad Safari)
         try {
@@ -4961,8 +5658,8 @@
           const opt = {
             margin: [8, 8, 10, 8],
             filename: fileName,
-            image: { type: 'jpeg', quality: 0.96 },
-            html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, logging: false },
+            image: { type: 'png' },
+            html2canvas: { scale: 3, useCORS: true, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, logging: false },
             jsPDF: { unit: 'mm', format: 'a4', orientation: orient },
             pagebreak: { mode: ['css', 'legacy'] }
           };
@@ -5036,6 +5733,7 @@
             <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับสิทธิ์</label><select id="if-role" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="STAFF" ${(u?.role !== 'ADMIN' && u?.role !== 'VIEWER') ? 'selected' : ''}>สภานักเรียน (Staff)</option><option value="VIEWER" ${u?.role === 'VIEWER' ? 'selected' : ''}>ครู / ผู้บริหาร</option><option value="ADMIN" ${u?.role === 'ADMIN' ? 'selected' : ''}>ผู้ดูแลระบบ (Admin)</option></select></div>
           </div>
           <div><label class="block text-xs font-bold text-slate-700 mb-1">รูปโปรไฟล์ (URL)</label><input id="if-avatar" type="url" value="${escapeHtml(u?.avatarUrl || '')}" placeholder="https://i.postimg.cc/..." class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
+          <div><label class="block text-xs font-bold text-slate-700 mb-1">อีเมล Google (สำหรับเข้าสู่ระบบด้วย Google)</label><input id="if-gmail" type="email" value="${escapeHtml(u?.googleEmail || '')}" placeholder="เช่น name@gmail.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           <div><label class="block text-xs font-bold text-slate-700 mb-1">รหัสผ่านเฉพาะบุคคล (เว้นว่างเพื่อใช้รหัสกลางสภาฯ)</label><input id="if-pw" type="password" placeholder="${u ? 'เว้นว่างหากไม่เปลี่ยน' : 'เว้นว่างใช้รหัสผ่านกลาง'}" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm" /></div>
           <div class="flex items-center justify-between pt-3 border-t border-slate-100">
             ${u && u.id !== 'user_admin' ? `<button type="button" onclick="deleteInspector('${u.id}')" class="px-3.5 py-2 rounded-xl bg-red-50 text-red-700 text-xs font-bold">ลบรายชื่อ</button>` : '<div></div>'}
@@ -5058,8 +5756,10 @@
         id: existing ? existing.id : uid('usr'), fullName: document.getElementById('if-name').value.trim(),
         position: document.getElementById('if-pos').value.trim() || 'สภานักเรียน',
         role: document.getElementById('if-role').value, avatarUrl: document.getElementById('if-avatar').value.trim(),
-        passwordHash, useSharedPassword, isActive: true, createdAt: existing?.createdAt || getBangkokDateParts().iso
+        passwordHash, useSharedPassword, isActive: true, createdAt: existing?.createdAt || getBangkokDateParts().iso,
+        googleEmail: (document.getElementById('if-gmail')?.value || '').trim().toLowerCase()
       };
+      if (obj.googleEmail && state.users.some(x => x.id !== obj.id && x.isActive !== false && String(x.googleEmail || '').trim().toLowerCase() === obj.googleEmail)) return showToast('อีเมลนี้ถูกเชื่อมกับผู้ใช้งานคนอื่นแล้ว', 'warning');
       if (existing) state.users[state.users.findIndex(x => x.id === existing.id)] = obj;
       else state.users.push(obj);
       if (state.currentUser?.id === obj.id) { state.currentUser = obj; updateUserChrome(); }
@@ -5268,6 +5968,16 @@
           </div>
 
           <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
+            <h3 class="text-sm font-bold text-slate-900">เข้าสู่ระบบด้วย Google</h3>
+            <p class="text-xs text-slate-500">ใส่ Google OAuth Client ID เพื่อเปิดปุ่ม "เข้าสู่ระบบด้วย Google" ที่หน้า login วิธีสร้าง: Google Cloud Console &gt; APIs &amp; Services &gt; Credentials &gt; Create OAuth client ID &gt; Web application แล้วเพิ่ม <b class="break-all">${escapeHtml(location.origin)}</b> ในช่อง Authorized JavaScript origins</p>
+            <input id="set-google-client" type="text" value="${escapeHtml(s.googleClientId || '')}" placeholder="xxxxxxxx.apps.googleusercontent.com" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs font-mono" />
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="saveGoogleClientId()" class="px-4 py-2.5 rounded-xl bg-brand-700 text-white text-xs font-bold">บันทึก</button>
+              <span class="text-[11px] text-slate-400">ผู้ใช้เชื่อมอีเมล Google ของตัวเองได้ที่รูปโปรไฟล์ หรือผู้ดูแลกรอกอีเมลให้ในหน้าจัดการสิทธิ์ใช้งาน</span>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-xs space-y-3">
             <h3 class="text-sm font-bold text-slate-900">ตรวจสอบการเชื่อมต่อ Google Sheets</h3>
             <p class="text-xs text-slate-500">ใช้เมื่อลบข้อมูลแล้วข้อมูลยังอยู่ หรือซิงก์ไม่สำเร็จ ระบบจะทดสอบการอ่านและคำสั่งลบ แล้วแสดงผลให้คัดลอกส่งต่อได้</p>
             <button type="button" onclick="runCloudDiagnostics()" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold flex items-center gap-1.5"><i data-lucide="activity" class="w-4 h-4"></i> ตรวจสอบการเชื่อมต่อ</button>
@@ -5319,6 +6029,16 @@
         log(`3) ทดสอบคำสั่ง replaceStore: HTTP ${res.status} → ${text.slice(0, 240)}`);
       } catch (e) { log('3) ทดสอบคำสั่ง replaceStore ✗ ' + e.message); }
       log('--- จบการตรวจ ---');
+    }
+
+    async function saveGoogleClientId() {
+      if (!isAdmin()) return showToast('เฉพาะผู้ดูแลระบบเท่านั้น', 'warning');
+      const v = document.getElementById('set-google-client').value.trim();
+      if (v && !/\.apps\.googleusercontent\.com$/.test(v)) return showToast('Client ID ต้องลงท้ายด้วย .apps.googleusercontent.com', 'warning');
+      state.settings.googleClientId = v;
+      googleInitedFor = ''; googleLoginRenderedFor = '';
+      showToast(v ? 'บันทึก Google Client ID แล้ว' : 'ปิดการเข้าสู่ระบบด้วย Google แล้ว');
+      await dbPut('settings', state.settings);
     }
 
     function openClearTestDataModal() {
@@ -5878,6 +6598,10 @@
           await initStudentQRPortal();
           return;
         }
+        if (params.get('mode') === 'card') {
+          await initStudentCardPortal();
+          return;
+        }
 
         try { await loadLocalDataIntoState(); } catch (e) { console.error('local load error:', e); }
         try { applyBranding(); } catch (e) { console.error(e); }
@@ -5921,7 +6645,7 @@
 
     /* ---- ครู/ผู้บริหาร: ดูอย่างเดียว บล็อกฟังก์ชันที่แก้ไขข้อมูล ---- */
     ['openStudentFormModal','saveStudentForm','deactivateStudent','openImportStudentsModal','commitStudentImport',
-     'openBulkStudentsModal','bulkAssignRoomToStudents','bulkDeleteStudents','saveSingleLateCheckin','handleLateAndBottleNow','confirmLateCheckin','saveSubgroup','setRoomNumbering',
+     'openBulkStudentsModal','bulkAssignRoomToStudents','bulkDeleteStudents','saveSingleLateCheckin','handleLateAndBottleNow','confirmLateCheckin','openCheckinScanner','onCheckinCardTap','saveSubgroup','setRoomNumbering',
      'voidLateRecord','openBottleSubmitModal','saveBottleSubmission','voidBottleSubmission','approveBottleRequest',
      'rejectBottleRequest','approveAllBottleRequests','saveSingleClassroom','deleteClassroom','generateClassroomsBulk',
      'saveInspectorForm','deleteInspector','saveImportedInspectors','saveGeneralSettings','saveBottleRule','saveSharedPassword',
