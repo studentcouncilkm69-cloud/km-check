@@ -194,9 +194,9 @@
           <span id="login-btn-text">เข้าสู่ระบบ</span>
         </button>
       </form>
-      <div id="google-login-wrap" class="hidden mt-4">
-        <div class="flex items-center gap-3 mb-3"><div class="flex-1 h-px bg-slate-200"></div><span class="text-[11px] font-semibold text-slate-400">หรือ</span><div class="flex-1 h-px bg-slate-200"></div></div>
-        <div id="google-login-btn" class="flex justify-center min-h-[44px]"></div>
+      <div id="google-login-wrap" class="hidden px-6 sm:px-7 pb-6 sm:pb-7 -mt-1">
+        <div class="flex items-center gap-3 mb-4"><div class="flex-1 h-px bg-slate-200"></div><span class="text-[11px] font-semibold text-slate-400">หรือ</span><div class="flex-1 h-px bg-slate-200"></div></div>
+        <div id="google-login-btn" class="w-full flex justify-center min-h-[44px]"></div>
       </div>
     </div>
 
@@ -1906,7 +1906,8 @@
     function renderGoogleButton(el, text) {
       if (!el) return;
       el.innerHTML = '';
-      window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', text: text || 'signin_with', shape: 'pill', locale: 'th', width: 280 });
+      const w = Math.min(400, Math.max(200, Math.round(el.clientWidth || 280)));
+      window.google.accounts.id.renderButton(el, { theme: 'outline', size: 'large', text: text || 'signin_with', shape: 'pill', locale: 'th', width: w });
     }
     async function initGoogleLoginButton(force) {
       const wrap = document.getElementById('google-login-wrap');
@@ -1917,8 +1918,8 @@
       try {
         await loadGoogleIdentity();
         initGoogleIdentity();
+        wrap.classList.remove('hidden'); // ต้องแสดงก่อน เพื่อให้วัดความกว้างปุ่มได้
         renderGoogleButton(document.getElementById('google-login-btn'), 'signin_with');
-        wrap.classList.remove('hidden');
         googleLoginRenderedFor = clientId;
       } catch (e) {
         console.warn('google login init failed', e);
