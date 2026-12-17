@@ -4395,11 +4395,21 @@
           <div><h1 class="text-xl font-extrabold text-slate-900">รายงานและส่งออกเอกสาร</h1><p class="text-xs text-slate-500">ดูตัวอย่างรายงานก่อนส่งออก เป็นไฟล์ PDF (A4), Excel (.xlsx) และ CSV</p></div>
           <div class="bg-white rounded-3xl p-5 border border-slate-200/80 shadow-xs space-y-4">
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              <div><label class="block text-xs font-bold text-slate-700 mb-1">ประเภทรายงาน</label><select id="rep-type" onchange="onReportTypeChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white"><option value="student_summary">สรุปการมาสายและยอดขวดรายบุคคล</option><option value="pending_bottles">รายชื่อนักเรียนค้างส่งขวด</option><option value="late_log">ประวัติการบันทึกมาสายทั้งหมด</option><option value="roster">ใบรายชื่อนักเรียน (แยกตามห้อง)</option><option value="id_cards">บัตรนักเรียน (QR สำหรับสแกน)</option></select></div>
+              <div><label class="block text-xs font-bold text-slate-700 mb-1">ประเภทรายงาน</label><select id="rep-type" onchange="onReportTypeChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold bg-white"><option value="student_summary">สรุปการมาสายและยอดขวดรายบุคคล</option><option value="pending_bottles">รายชื่อนักเรียนค้างส่งขวด</option><option value="late_daily">รายงานมาสายประจำวัน</option><option value="late_monthly">รายงานมาสายประจำเดือน (สรุป + กราฟ)</option><option value="late_log">ประวัติการบันทึกมาสายทั้งหมด</option><option value="roster">ใบรายชื่อนักเรียน (แยกตามห้อง)</option><option value="id_cards">บัตรนักเรียน (QR สำหรับสแกน)</option></select></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">ระดับชั้น</label><select id="rep-grade" onchange="onReportFilterChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกระดับชั้น</option>${grades.map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('')}</select></div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">ห้องเรียน</label><select id="rep-room" onchange="onReportFilterChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="">ทุกห้องเรียน</option>${roomOptionsHTML('')}</select></div>
-              <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ตั้งแต่วันที่</label><input id="rep-from" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
-              <div class="min-w-0"><label class="block text-xs font-bold text-slate-700 mb-1">ถึงวันที่</label><input id="rep-to" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
+              <div class="sm:col-span-2 lg:col-span-3">
+                <label class="block text-xs font-bold text-slate-700 mb-1.5">ช่วงเวลา</label>
+                <div class="flex flex-wrap gap-1.5" id="rep-period-tabs">
+                  ${[['all', 'ทั้งปีการศึกษา'], ['today', 'วันนี้'], ['day', 'เลือกวัน'], ['month', 'รายเดือน'], ['custom', 'กำหนดเอง']].map(([k, t]) => `<button type="button" data-p="${k}" onclick="setReportPeriod('${k}')" class="px-3.5 py-2 rounded-xl border text-xs font-bold transition">${t}</button>`).join('')}
+                </div>
+                <div class="mt-2 grid grid-cols-2 gap-3">
+                  <div id="rep-day-wrap" class="hidden min-w-0"><label class="block text-[11px] font-bold text-slate-500 mb-1">วันที่</label><input id="rep-day" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
+                  <div id="rep-month-wrap" class="hidden min-w-0"><label class="block text-[11px] font-bold text-slate-500 mb-1">เดือน</label><input id="rep-month" type="month" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
+                  <div id="rep-from-wrap" class="hidden min-w-0"><label class="block text-[11px] font-bold text-slate-500 mb-1">ตั้งแต่วันที่</label><input id="rep-from" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
+                  <div id="rep-to-wrap" class="hidden min-w-0"><label class="block text-[11px] font-bold text-slate-500 mb-1">ถึงวันที่</label><input id="rep-to" type="date" onchange="refreshReportPreviewIfOpen()" class="w-full max-w-full min-w-0 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-white text-sm" /></div>
+                </div>
+              </div>
               <div><label class="block text-xs font-bold text-slate-700 mb-1">แนวกระดาษ PDF</label><select id="rep-orient" onchange="onReportOrientChange()" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"><option value="landscape" selected>A4 แนวนอน (แนะนำ)</option><option value="portrait">A4 แนวตั้ง</option></select></div>
             </div>
             <div id="rep-card-opts" class="hidden pt-3 border-t border-slate-100 space-y-2">
@@ -4456,6 +4466,7 @@
           </div>
         </div>
       `;
+      syncReportPeriodUI();
     }
 
     /* ---------- ใบรายชื่อนักเรียน (แยกตามห้อง) ---------- */
@@ -4572,6 +4583,12 @@
     function onReportTypeChange() {
       const isRoster = document.getElementById('rep-type').value === 'roster';
       document.getElementById('rep-roster-opts').classList.toggle('hidden', !isRoster);
+      const tsel = document.getElementById('rep-type').value;
+      if (tsel === 'late_daily' || tsel === 'late_monthly') {
+        document.getElementById('rep-orient').value = 'portrait';
+        if (tsel === 'late_daily' && !['today', 'day'].includes(reportPeriod)) setReportPeriod('today', true);
+        if (tsel === 'late_monthly' && reportPeriod !== 'month') setReportPeriod('month', true);
+      }
       const isCards = document.getElementById('rep-type').value === 'id_cards';
       document.getElementById('rep-card-opts').classList.toggle('hidden', !isCards);
       if (isCards) { document.getElementById('rep-orient').value = 'portrait'; document.getElementById('rep-card-link').value = cardPortalLink(); }
@@ -5019,7 +5036,19 @@
         scanTick();
       } catch (err) {
         stopQrScanner();
-        setScanStatus('เปิดกล้องไม่ได้: ' + (err && err.message ? err.message : err) + ' (ยังพิมพ์รหัสนักเรียนด้านล่างได้)', 'err');
+        const nm = err && err.name;
+        let msg = 'เปิดกล้องไม่ได้: ' + (err && err.message ? err.message : err);
+        let help = '';
+        if (nm === 'NotAllowedError' || nm === 'PermissionDeniedError' || /denied/i.test(String(err && err.message))) {
+          msg = 'กล้องถูกบล็อก ยังไม่ได้รับอนุญาตให้ใช้กล้อง';
+          help = '1) เปิดเว็บนี้ในเบราว์เซอร์ Chrome (หรือ Safari บน iPhone/iPad) โดยตรง ไม่ใช่ในแอปอื่นอย่าง Line/Messenger/Facebook (กดเมนู ⋮ แล้วเลือก "เปิดใน Chrome")\n2) ตอนขึ้นหน้าต่างขออนุญาต กด "อนุญาต"\n3) ถ้าเคยกดไม่อนุญาตไว้ ให้แตะไอคอนด้านซ้ายของช่องที่อยู่เว็บ → การอนุญาต/Permissions → กล้อง → อนุญาต\n4) ตรวจสอบในตั้งค่าเครื่องว่า Chrome/Safari ได้รับสิทธิ์ใช้กล้อง แล้วกด "ลองอีกครั้ง"';
+        } else if (nm === 'NotFoundError') { msg = 'ไม่พบกล้องในเครื่องนี้'; }
+        else if (nm === 'NotReadableError') { msg = 'กล้องถูกใช้งานโดยแอปอื่นอยู่ ปิดแอปนั้นแล้วลองอีกครั้ง'; }
+        setScanStatus(msg + ' (ยังพิมพ์รหัสนักเรียนด้านล่างได้)', 'err');
+        const box = document.getElementById('scan-recent');
+        if (box) {
+          box.insertAdjacentHTML('beforebegin', `<div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-[11px] leading-relaxed text-slate-600 whitespace-pre-line">${escapeHtml(help || 'ตรวจสอบสิทธิ์กล้องของเบราว์เซอร์ แล้วกดลองอีกครั้ง')}</div><button type="button" onclick="openCheckinScanner()" class="w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold">ลองอีกครั้ง</button>`);
+        }
       }
     }
 
@@ -5442,11 +5471,70 @@
       }
     }
 
+    /* ---------- ช่วงเวลาของรายงาน: ทั้งปี / วันนี้ / เลือกวัน / รายเดือน / กำหนดเอง ---------- */
+    let reportPeriod = 'all';
+    function syncReportPeriodUI() {
+      const today = getBangkokDateParts().dateStr;
+      const dayEl = document.getElementById('rep-day'), monEl = document.getElementById('rep-month');
+      if (dayEl && !dayEl.value) dayEl.value = today;
+      if (monEl && !monEl.value) monEl.value = today.slice(0, 7);
+      document.querySelectorAll('#rep-period-tabs button').forEach(b => {
+        const on = b.dataset.p === reportPeriod;
+        b.className = `px-3.5 py-2 rounded-xl border text-xs font-bold transition ${on ? 'bg-violet-600 text-white border-violet-600' : 'bg-white text-slate-600 border-slate-200 hover:border-violet-300'}`;
+      });
+      const show = (id, v) => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !v); };
+      show('rep-day-wrap', reportPeriod === 'day');
+      show('rep-month-wrap', reportPeriod === 'month');
+      show('rep-from-wrap', reportPeriod === 'custom');
+      show('rep-to-wrap', reportPeriod === 'custom');
+    }
+    function setReportPeriod(p, silent) {
+      reportPeriod = p;
+      syncReportPeriodUI();
+      if (!silent) refreshReportPreviewIfOpen();
+    }
+    function getReportPeriod() {
+      const today = getBangkokDateParts().dateStr;
+      const ay = getCurrentAY();
+      const val = id => document.getElementById(id)?.value || '';
+      if (reportPeriod === 'today') return { mode: 'today', from: today, to: today, label: formatThaiDate(today, true) };
+      if (reportPeriod === 'day') { const d = val('rep-day') || today; return { mode: 'day', from: d, to: d, label: formatThaiDate(d, true) }; }
+      if (reportPeriod === 'month') {
+        const m = val('rep-month') || today.slice(0, 7);
+        const [y, mo] = m.split('-').map(Number);
+        const last = new Date(y, mo, 0).getDate();
+        return { mode: 'month', from: `${m}-01`, to: `${m}-${String(last).padStart(2, '0')}`, label: `เดือน${THAI_MONTHS_FULL[mo - 1]} ${y + 543}`, month: m, y, mo, days: last };
+      }
+      if (reportPeriod === 'custom') {
+        const f = val('rep-from'), t = val('rep-to');
+        const label = (f && t) ? `${formatThaiDate(f)} - ${formatThaiDate(t)}` : f ? `ตั้งแต่ ${formatThaiDate(f)}` : t ? `ถึง ${formatThaiDate(t)}` : `ปีการศึกษา ${ay.displayName}`;
+        return { mode: 'custom', from: f, to: t, label };
+      }
+      return { mode: 'all', from: '', to: '', label: `ปีการศึกษา ${ay.displayName}` };
+    }
+    function filterLateRecordsForReport(grade, room, from, to) {
+      const ay = getCurrentAY();
+      return state.lateRecords.filter(r => r.status === 'ACTIVE' && r.academicYearId === ay.id)
+        .filter(r => !grade || r.gradeLevel === grade)
+        .filter(r => roomMatches({ classroom: r.classroom, subgroup: r.subgroup, gradeLevel: r.gradeLevel }, room))
+        .filter(r => !from || r.lateDate >= from).filter(r => !to || r.lateDate <= to);
+    }
+    function bottlesReceivedInPeriod(grade, room, from, to) {
+      const ay = getCurrentAY();
+      return state.bottleSubmissions.filter(x => x.status === 'ACTIVE' && x.academicYearId === ay.id).filter(x => {
+        const d = String(x.submittedAt || '').slice(0, 10);
+        if ((from && d < from) || (to && d > to)) return false;
+        const st = state.students.find(z => z.id === x.studentId);
+        return !st || ((!grade || st.gradeLevel === grade) && roomMatches(st, room));
+      }).reduce((sum, x) => sum + Number(x.quantity || 0), 0);
+    }
+
     function buildReportData() {
       const ay = getCurrentAY(), type = document.getElementById('rep-type').value;
       const grade = document.getElementById('rep-grade').value, room = document.getElementById('rep-room').value;
-      const from = document.getElementById('rep-from').value, to = document.getElementById('rep-to').value;
-      let title = '', headers = [], rows = [], rosterData = null, cardList = null;
+      const period = getReportPeriod();
+      const from = period.from, to = period.to;
+      let title = '', headers = [], rows = [], rosterData = null, cardList = null, lateRecs = null;
       if (type === 'id_cards') {
         const seatMapC = getStudentSeatNumberMap();
         cardList = state.students.filter(st => st.status !== 'INACTIVE').filter(st => !grade || st.gradeLevel === grade).filter(st => roomMatches(st, room))
@@ -5459,12 +5547,16 @@
         title = 'ใบรายชื่อนักเรียน';
         headers = ['ห้องเรียน', 'เลขที่', 'รหัสนักเรียน', 'ชื่อ - นามสกุล'];
         rows = rosterData.rooms.flatMap(r => r.students.map((st, i) => [r.label, r.startNo + i, String(st.studentCode), rosterFullName(st)]));
+      } else if (type === 'late_daily' || type === 'late_monthly') {
+        lateRecs = filterLateRecordsForReport(grade, room, from, to)
+          .sort((a, b) => getBaseRoom(a).localeCompare(getBaseRoom(b), 'th', { numeric: true }) || (a.lateDate + a.lateTime).localeCompare(b.lateDate + b.lateTime));
+        title = type === 'late_daily' ? 'รายงานการมาสายประจำวัน' : 'รายงานการมาสายประจำเดือน';
+        headers = ['วันที่', 'เวลา', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ห้องเรียน', 'ครั้งที่', 'สภานักเรียน', 'หมายเหตุ'];
+        rows = lateRecs.map(r => [formatThaiDate(r.lateDate), r.lateTime, String(r.studentCode), r.studentName, r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom, r.cumulativeCountSnapshot, r.recordedByName, r.notes || '-']);
       } else if (type === 'late_log') {
         title = 'รายงานประวัติการมาสาย';
         headers = ['วันที่', 'เวลา', 'รหัสนักเรียน', 'ชื่อ - นามสกุล', 'ห้องเรียน', 'ครั้งที่', 'สภานักเรียน', 'หมายเหตุ'];
-        rows = state.lateRecords.filter(r => r.status === 'ACTIVE' && r.academicYearId === ay.id)
-          .filter(r => !grade || r.gradeLevel === grade).filter(r => !room || (r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom) === room)
-          .filter(r => !from || r.lateDate >= from).filter(r => !to || r.lateDate <= to)
+        rows = filterLateRecordsForReport(grade, room, from, to)
           .sort((a, b) => (b.lateDate + b.lateTime).localeCompare(a.lateDate + a.lateTime))
           .map(r => [formatThaiDate(r.lateDate), r.lateTime, String(r.studentCode), r.studentName, r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom, r.cumulativeCountSnapshot, r.recordedByName, r.notes || '-']);
       } else {
@@ -5476,20 +5568,147 @@
           .sort((a, b) => getRoomLabel(a.st).localeCompare(getRoomLabel(b.st), 'th', { numeric: true }) || String(a.st.studentCode || '').localeCompare(String(b.st.studentCode || ''), undefined, { numeric: true }))
           .map(x => [x.seatNo, String(x.st.studentCode), `${x.st.prefix || ''}${x.st.firstName} ${x.st.lastName}`, getRoomLabel(x.st), x.lateCount, x.requiredBottles, x.submittedBottles, x.remainingBottles, x.bottleStatusLabel]);
       }
-      return { title, headers, rows, type, grade, room, from, to, ay, roster: rosterData, cards: cardList };
+      return { title, headers, rows, type, grade, room, from, to, ay, period, roster: rosterData, cards: cardList, late: lateRecs };
+    }
+
+    /* ---------- ชิ้นส่วนรายงานที่ออกแบบใหม่ (การ์ดตัวเลข / กราฟแท่ง / ตารางจัดกลุ่ม) ---------- */
+    function rptTable(T) {
+      return {
+        table: `width:100%;border-collapse:separate;border-spacing:0;font-size:11px;border-top:1px solid ${T.headBorder};border-left:1px solid ${T.headBorder};`,
+        th: (align = 'center', w = '') => `border-right:1px solid ${T.headBorder};border-bottom:1px solid ${T.headBorder};padding:6px 6px;background:${T.headBg};color:${T.headText};text-align:${align};font-weight:700;${w ? `width:${w};` : ''}`,
+        td: (align = 'left', extra = '') => `border-right:1px solid ${T.border};border-bottom:1px solid ${T.border};padding:5px 6px;text-align:${align};${extra}`,
+        group: `border-right:1px solid ${T.border};border-bottom:1px solid ${T.border};padding:5px 8px;text-align:left;font-weight:700;background:${T.ink ? '#ffffff' : T.zebra};color:${T.accent};`,
+        bg: i => (i % 2 === 1 ? T.zebra : '#ffffff')
+      };
+    }
+    function reportKpiHTML(T, items) {
+      return `<div style="display:flex;gap:10px;margin:0 0 6px;">${items.map(([label, value, sub]) => `
+        <div style="flex:1;min-width:0;border:1px solid ${T.ink ? '#000' : T.border};border-radius:10px;padding:8px 10px;background:${T.ink ? '#ffffff' : T.zebra};">
+          <div style="font-size:10.5px;color:${T.muted};font-weight:600;">${escapeHtml(label)}</div>
+          <div style="font-size:22px;font-weight:800;color:${T.accent};line-height:1.15;">${escapeHtml(String(value))}</div>
+          ${sub ? `<div style="font-size:10px;color:${T.muted};">${escapeHtml(sub)}</div>` : ''}
+        </div>`).join('')}</div>`;
+    }
+    function rptSectionTitle(T, text) {
+      return `<div style="font-size:13px;font-weight:700;color:${T.title};margin:16px 0 6px;border-left:4px solid ${T.ink ? '#000' : T.headBg2};padding-left:8px;">${escapeHtml(text)}</div>`;
+    }
+    function rptBar(T, pct) {
+      return `<div style="height:10px;background:${T.ink ? '#ffffff' : '#ede9fe'};border:1px solid ${T.ink ? '#000' : '#ddd6fe'};border-radius:5px;overflow:hidden;"><div style="width:${Math.max(2, Math.min(100, pct))}%;height:100%;background:${T.ink ? '#000' : T.headBg2};"></div></div>`;
+    }
+    function rptSignature(T, school) {
+      return `<div style="margin-top:28px;display:flex;justify-content:flex-end;page-break-inside:avoid;"><div style="text-align:center;width:240px;font-size:11px;color:${T.strong};"><div>ลงชื่อ......................................................</div><div style="margin-top:4px;">(......................................................)</div><div style="font-size:10px;color:${T.muted};margin-top:2px;">สภานักเรียน${escapeHtml(school)}</div></div></div>`;
+    }
+    function rptShell(T, data, inner) {
+      const school = state.settings.schoolName || 'โรงเรียนคำม่วง';
+      return `<div class="pdf-sarabun" style="background:#ffffff;color:${T.text};font-family:'Sarabun',sans-serif;padding:20px 24px;">
+        ${reportHeaderHTML(T, data.title, `สภานักเรียน${school} อำเภอคำม่วง จังหวัดกาฬสินธุ์`)}
+        ${reportMetaHTML(T, [['ช่วงเวลา', data.period.label], ['ระดับชั้น', data.grade || 'ทุกระดับชั้น'], ['ห้องเรียน', data.room || 'ทุกห้องเรียน'], ['ปีการศึกษา', data.ay.displayName], ['พิมพ์เมื่อ', formatThaiDate(getBangkokDateParts().dateStr)]])}
+        ${inner}
+        ${rptSignature(T, school)}
+      </div>`;
+    }
+    // ตารางรายละเอียดจัดกลุ่มตามวัน (ใช้ในรายงานประจำเดือนและประวัติ)
+    function rptDetailByDateHTML(T, recs) {
+      const S = rptTable(T);
+      const byDate = new Map();
+      recs.slice().sort((a, b) => (a.lateDate + a.lateTime).localeCompare(b.lateDate + b.lateTime)).forEach(r => { if (!byDate.has(r.lateDate)) byDate.set(r.lateDate, []); byDate.get(r.lateDate).push(r); });
+      let no = 0;
+      const body = Array.from(byDate.entries()).map(([d, list]) => `
+        <tr style="page-break-inside:avoid;"><td colspan="7" style="${S.group}">${escapeHtml(formatThaiDate(d, true))} • ${list.length} คน</td></tr>
+        ${list.map((r, i) => `<tr style="background:${S.bg(i)};page-break-inside:avoid;">
+          <td style="${S.td('center', `color:${T.muted};`)}">${++no}</td>
+          <td style="${S.td('center')}">${escapeHtml(r.lateTime)}</td>
+          <td style="${S.td('center', `color:${T.accent};font-weight:600;`)}">${escapeHtml(String(r.studentCode))}</td>
+          <td style="${S.td('left', 'font-weight:600;')}">${escapeHtml(r.studentName)}</td>
+          <td style="${S.td('center')}">${escapeHtml(r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom)}</td>
+          <td style="${S.td('center', `color:${T.accent};font-weight:700;`)}">${r.cumulativeCountSnapshot}</td>
+          <td style="${S.td('left', `color:${T.muted};`)}">${escapeHtml(r.notes || '-')}</td>
+        </tr>`).join('')}`).join('');
+      return `<table style="${S.table}"><thead><tr>
+          <th style="${S.th('center', '34px')}">ที่</th><th style="${S.th('center', '50px')}">เวลา</th><th style="${S.th('center', '66px')}">รหัส</th><th style="${S.th('left')}">ชื่อ - นามสกุล</th><th style="${S.th('center', '70px')}">ห้องเรียน</th><th style="${S.th('center', '50px')}">ครั้งที่</th><th style="${S.th('left', '120px')}">หมายเหตุ</th>
+        </tr></thead><tbody>${body}</tbody></table>`;
+    }
+
+    function buildLateDailyHTML(data) {
+      const T = getReportTheme(), S = rptTable(T);
+      const recs = data.late;
+      const first = recs.filter(r => Number(r.cumulativeCountSnapshot) <= 1).length;
+      const received = bottlesReceivedInPeriod(data.grade, data.room, data.from, data.to);
+      const byRoom = new Map();
+      recs.forEach(r => { const b = getBaseRoom(r); if (!byRoom.has(b)) byRoom.set(b, []); byRoom.get(b).push(r); });
+      let no = 0;
+      const body = Array.from(byRoom.entries()).map(([base, list]) => `
+        <tr style="page-break-inside:avoid;"><td colspan="8" style="${S.group}">ห้อง ${escapeHtml(base)} • ${list.length} คน</td></tr>
+        ${list.map((r, i) => `<tr style="background:${S.bg(i)};page-break-inside:avoid;">
+          <td style="${S.td('center', `color:${T.muted};`)}">${++no}</td>
+          <td style="${S.td('center')}">${escapeHtml(r.lateTime)}</td>
+          <td style="${S.td('center', `color:${T.accent};font-weight:600;`)}">${escapeHtml(String(r.studentCode))}</td>
+          <td style="${S.td('left', 'font-weight:600;')}">${escapeHtml(r.studentName)}</td>
+          <td style="${S.td('center')}">${escapeHtml(r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom)}</td>
+          <td style="${S.td('center', `color:${T.accent};font-weight:700;`)}">${r.cumulativeCountSnapshot}</td>
+          <td style="${S.td('left', `color:${T.muted};`)}">${escapeHtml(r.recordedByName || '')}</td>
+          <td style="${S.td('left', `color:${T.muted};`)}">${escapeHtml(r.notes || '-')}</td>
+        </tr>`).join('')}`).join('');
+      const inner = `
+        ${reportKpiHTML(T, [['นักเรียนที่มาสาย', `${recs.length} คน`], ['มาสายครั้งแรก', `${first} คน`], ['มาสายซ้ำ', `${recs.length - first} คน`], ['ขวดที่รับในวันนี้', `${received} ขวด`]])}
+        ${rptSectionTitle(T, 'รายชื่อนักเรียนที่มาสาย (จัดกลุ่มตามห้อง)')}
+        <table style="${S.table}"><thead><tr>
+          <th style="${S.th('center', '34px')}">ที่</th><th style="${S.th('center', '48px')}">เวลา</th><th style="${S.th('center', '66px')}">รหัส</th><th style="${S.th('left')}">ชื่อ - นามสกุล</th><th style="${S.th('center', '66px')}">ห้อง</th><th style="${S.th('center', '44px')}">ครั้งที่</th><th style="${S.th('left', '96px')}">ผู้บันทึก</th><th style="${S.th('left', '96px')}">หมายเหตุ</th>
+        </tr></thead><tbody>${body}</tbody></table>`;
+      return rptShell(T, data, inner);
+    }
+
+    function buildLateMonthlyHTML(data) {
+      const T = getReportTheme(), S = rptTable(T);
+      const recs = data.late;
+      const ay = data.ay;
+      const students = new Set(recs.map(r => r.studentId));
+      const byDay = new Map(), byRoom = new Map(), perStudent = new Map();
+      recs.forEach(r => {
+        byDay.set(r.lateDate, (byDay.get(r.lateDate) || 0) + 1);
+        const b = getBaseRoom(r);
+        if (!byRoom.has(b)) byRoom.set(b, { students: new Set(), count: 0 });
+        const e = byRoom.get(b); e.students.add(r.studentId); e.count++;
+        perStudent.set(r.studentId, (perStudent.get(r.studentId) || { name: r.studentName, room: r.subgroup ? `${r.classroom} (${r.subgroup})` : r.classroom, n: 0 }));
+        perStudent.get(r.studentId).n++;
+      });
+      const days = Array.from(byDay.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+      const maxDay = Math.max(1, ...days.map(d => d[1]));
+      const rooms = Array.from(byRoom.entries()).sort((a, b) => b[1].count - a[1].count);
+      const maxRoom = Math.max(1, ...rooms.map(r => r[1].count));
+      const frequent = Array.from(perStudent.entries()).filter(([, v]) => v.n >= 2).sort((a, b) => b[1].n - a[1].n).slice(0, 15);
+      const received = bottlesReceivedInPeriod(data.grade, data.room, data.from, data.to);
+      const avg = days.length ? (recs.length / days.length).toFixed(1) : '0';
+      const dayRows = days.map(([d, n], i) => {
+        const dt = new Date(d + 'T00:00:00');
+        return `<tr style="background:${S.bg(i)};page-break-inside:avoid;"><td style="${S.td('left', 'font-weight:600;')}">${THAI_DAYS_SHORT[dt.getDay()]} ${dt.getDate()} ${THAI_MONTHS_SHORT[dt.getMonth()]}</td><td style="${S.td('center', `color:${T.accent};font-weight:700;`)}">${n}</td><td style="${S.td('left')}">${rptBar(T, n / maxDay * 100)}</td></tr>`;
+      }).join('');
+      const roomRows = rooms.map(([b, v], i) => `<tr style="background:${S.bg(i)};page-break-inside:avoid;"><td style="${S.td('left', 'font-weight:600;')}">${escapeHtml(b)}</td><td style="${S.td('center')}">${v.students.size}</td><td style="${S.td('center', `color:${T.accent};font-weight:700;`)}">${v.count}</td><td style="${S.td('left')}">${rptBar(T, v.count / maxRoom * 100)}</td></tr>`).join('');
+      const freqRows = frequent.length ? frequent.map(([id, v], i) => `<tr style="background:${S.bg(i)};page-break-inside:avoid;"><td style="${S.td('left', 'font-weight:600;')}">${escapeHtml(v.name)}</td><td style="${S.td('center')}">${escapeHtml(v.room)}</td><td style="${S.td('center', `color:${T.accent};font-weight:700;`)}">${v.n}</td><td style="${S.td('center')}">${getStudentStats(id, ay.id).lateCount}</td></tr>`).join('')
+        : `<tr><td colspan="4" style="${S.td('center', `color:${T.muted};`)}">ไม่มีนักเรียนที่มาสายซ้ำในช่วงนี้</td></tr>`;
+      const inner = `
+        ${reportKpiHTML(T, [['มาสายทั้งหมด', `${recs.length} ครั้ง`], ['นักเรียนที่มาสาย', `${students.size} คน`], ['เฉลี่ยต่อวันที่มีมาสาย', `${avg} ครั้ง`, `${days.length} วัน`], ['ขวดที่รับ', `${received} ขวด`]])}
+        ${rptSectionTitle(T, 'สรุปรายวัน')}
+        <table style="${S.table}"><thead><tr><th style="${S.th('left', '130px')}">วันที่</th><th style="${S.th('center', '80px')}">จำนวน (ครั้ง)</th><th style="${S.th('left')}">สัดส่วน</th></tr></thead><tbody>${dayRows}</tbody></table>
+        ${rptSectionTitle(T, 'สรุปรายห้อง')}
+        <table style="${S.table}"><thead><tr><th style="${S.th('left', '110px')}">ห้อง</th><th style="${S.th('center', '90px')}">นักเรียน (คน)</th><th style="${S.th('center', '80px')}">ครั้ง</th><th style="${S.th('left')}">สัดส่วน</th></tr></thead><tbody>${roomRows}</tbody></table>
+        ${rptSectionTitle(T, 'นักเรียนที่มาสายบ่อย (ตั้งแต่ 2 ครั้งในช่วงนี้)')}
+        <table style="${S.table}"><thead><tr><th style="${S.th('left')}">ชื่อ - นามสกุล</th><th style="${S.th('center', '90px')}">ห้อง</th><th style="${S.th('center', '90px')}">ในช่วงนี้ (ครั้ง)</th><th style="${S.th('center', '100px')}">สะสมทั้งปี (ครั้ง)</th></tr></thead><tbody>${freqRows}</tbody></table>
+        <div style="page-break-before:always;"></div>
+        ${rptSectionTitle(T, 'รายละเอียดการมาสายรายวัน')}
+        ${rptDetailByDateHTML(T, recs)}`;
+      return rptShell(T, data, inner);
     }
 
     function buildReportDocumentHTML(data) {
       if (data.type === 'roster') return buildRosterDocumentHTML(data);
       if (data.type === 'id_cards') return buildIdCardSheetsHTML(data);
+      if (data.type === 'late_daily') return buildLateDailyHTML(data);
+      if (data.type === 'late_monthly') return buildLateMonthlyHTML(data);
       const { title, rows, type, grade, room, from, to, ay } = data;
       const T = getReportTheme();
       const todayThai = formatThaiDate(getBangkokDateParts().dateStr);
-      const dateRangeText = (from && to)
-        ? `${formatThaiDate(from)} - ${formatThaiDate(to)}`
-        : from ? `ตั้งแต่ ${formatThaiDate(from)}`
-        : to ? `ถึง ${formatThaiDate(to)}`
-        : todayThai;
+      const dateRangeText = data.period ? data.period.label : todayThai;
       const gradeText = grade || 'ทุกระดับชั้น';
       const roomText = room || 'ทุกห้องเรียน';
       const school = state.settings.schoolName || 'โรงเรียนคำม่วง';
@@ -5500,12 +5719,16 @@
 
       let tableHeadHTML = '';
       let tableBodyHTML = '';
+      let kpiHTML = '';
 
       if (type === 'late_log') {
+        const dateCounts = {};
+        rows.forEach(r => { dateCounts[r[0]] = (dateCounts[r[0]] || 0) + 1; });
+        const studentsSet = new Set(rows.map(r => r[2]));
+        kpiHTML = reportKpiHTML(T, [['รายการมาสาย', `${rows.length} ครั้ง`], ['นักเรียนที่มาสาย', `${studentsSet.size} คน`], ['จำนวนวัน', `${Object.keys(dateCounts).length} วัน`]]);
         tableHeadHTML = `
           <tr>
             <th style="${th('center', 'width:36px;')}">ที่</th>
-            <th style="${th('center', 'width:88px;', '8px 8px')}">วันที่</th>
             <th style="${th('center', 'width:54px;')}">เวลา</th>
             <th style="${th('center', 'width:72px;', '8px 8px')}">รหัส</th>
             <th style="${th('left', '', '8px 10px')}">ชื่อ - นามสกุล</th>
@@ -5515,10 +5738,13 @@
             <th style="${th('left', '', '8px 8px')}">หมายเหตุ</th>
           </tr>
         `;
-        tableBodyHTML = rows.map((r, idx) => `
-            <tr style="background:${bgOf(idx)};page-break-inside:avoid;">
+        let prevDate = null, gi = 0;
+        tableBodyHTML = rows.map((r, idx) => {
+          let head = '';
+          if (r[0] !== prevDate) { prevDate = r[0]; gi = 0; head = `<tr style="page-break-inside:avoid;"><td colspan="8" style="border-right:1px solid ${T.border};border-bottom:1px solid ${T.border};padding:5px 8px;text-align:left;font-weight:700;background:${T.ink ? '#ffffff' : T.zebra};color:${T.accent};">วันที่ ${escapeHtml(r[0])} • ${dateCounts[r[0]]} คน</td></tr>`; }
+          return head + `
+            <tr style="background:${bgOf(gi++)};page-break-inside:avoid;">
               <td style="${td('center', '#64748b')}">${idx + 1}</td>
-              <td style="${td('center', '#334155', '', '6px 8px')}">${escapeHtml(r[0])}</td>
               <td style="${td('center', '#475569')}">${escapeHtml(r[1])}</td>
               <td style="${td('center', T.accent, 'font-weight:600;', '6px 8px')}">${escapeHtml(r[2])}</td>
               <td style="${td('left', '#0f172a', 'font-weight:600;', '6px 10px')}">${escapeHtml(r[3])}</td>
@@ -5526,8 +5752,8 @@
               <td style="${td('center', T.accent, 'font-weight:700;')}">${escapeHtml(r[5])}</td>
               <td style="${td('left', '#475569', '', '6px 8px')}">${escapeHtml(r[6])}</td>
               <td style="${td('left', '#64748b', '', '6px 8px')}">${escapeHtml(r[7])}</td>
-            </tr>
-          `).join('');
+            </tr>`;
+        }).join('');
       } else {
         tableHeadHTML = `
           <tr>
@@ -5573,6 +5799,7 @@
           ${reportHeaderHTML(T, title, `สภานักเรียน${school} อำเภอคำม่วง จังหวัดกาฬสินธุ์`)}
           ${reportMetaHTML(T, [['วันที่', dateRangeText], ['ระดับชั้น', gradeText], ['ห้องเรียน', roomText], ['ปีการศึกษา', ay.displayName], ['พิมพ์เมื่อ', todayThai], ['ทั้งหมด', `${rows.length} รายการ`]])}
 
+          ${kpiHTML}
           <table style="width:100%;border-collapse:separate;border-spacing:0;font-size:11px;border-top:1px solid ${T.headBorder};border-left:1px solid ${T.headBorder};">
             <thead style="display:table-header-group;">
               ${tableHeadHTML}
@@ -5637,7 +5864,7 @@
         if (!window.html2pdf) return showToast('ไม่สามารถโหลดตัวสร้างไฟล์ PDF ได้ กรุณารีเฟรชหน้าเว็บ', 'error');
         const orient = document.getElementById('rep-orient').value;
         const todayThai = formatThaiDate(getBangkokDateParts().dateStr);
-        const fileName = data.type === 'id_cards' ? `บัตรนักเรียน_${safeFileName(data.room || data.grade || 'ทุกห้อง')}.pdf` : data.type === 'roster' ? `${rosterFileBase(data)}.pdf` : `รายงานการมาสายของนักเรียน_${todayThai.replace(/\s+/g, '_')}.pdf`;
+        const fileName = data.type === 'late_daily' ? `รายงานมาสายประจำวัน_${data.period.from}.pdf` : data.type === 'late_monthly' ? `รายงานมาสายประจำเดือน_${data.period.month || data.period.from.slice(0, 7)}.pdf` : data.type === 'id_cards' ? `บัตรนักเรียน_${safeFileName(data.room || data.grade || 'ทุกห้อง')}.pdf` : data.type === 'roster' ? `${rosterFileBase(data)}.pdf` : `รายงานการมาสายของนักเรียน_${todayThai.replace(/\s+/g, '_')}.pdf`;
 
         // แสดงตัวอย่างกระดาษจริงบนหน้าจอก่อน แล้วจับภาพจาก element ที่มองเห็นได้จริง (แก้ปัญหา PDF หน้าขาวบน iPad Safari)
         try {
